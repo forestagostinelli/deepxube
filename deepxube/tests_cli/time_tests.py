@@ -5,7 +5,8 @@ from torch import Tensor
 import torch.nn as nn
 from torch.multiprocessing import Queue, get_context
 
-from deepxube.base.domain import Domain, ActsEnum, StartGoalWalkable, State, Goal, Action, NodesLabelsSampleable, NodesLabelable, EdgesLabelable
+from deepxube.base.domain import (Domain, ActsEnum, StartGoalWalkable, State, Goal, Action, NodesLabelsSampleable, EdgesLabelsSampleable, NodesLabelable,
+                                  EdgesLabelable)
 from deepxube.pytorch.nnet_utils import NNetPar
 from deepxube.base.nnet import PolicyNNet
 from deepxube.base.pathfind_fns import PolicyFn, HeurNNetPar, HeurVNNetPar, HeurQNNetPar, PolicyNNetPar, DeepXubeNNetPar
@@ -143,6 +144,21 @@ def test_nodeslabelssampleable(domain: NodesLabelsSampleable, num_states: int, s
     print(f"Sampled {len(states)} labeled nodes in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
 
 
+def test_edgeslabelssampleable(domain: EdgesLabelsSampleable, num_states: int, step_min: int, step_max: int) -> None:
+    print("\n---Testing EdgesLabelsSampleable---")
+    torch.set_num_threads(1)
+
+    # expand
+    start_time = time.time()
+    steps: List[int] = np.asarray(np.random.randint(step_min, step_max + 1, size=num_states)).tolist()
+    states, goals, actions, ctxs, labels = domain.samp_edges_and_labels(steps)
+    assert len(states) == len(goals) == len(actions) == len(ctxs) == len(labels)
+
+    elapsed_time = time.time() - start_time
+    states_per_sec = len(states) / elapsed_time
+    print(f"Sampled {len(states)} labeled edges in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
+
+
 def test_nodeslabelable(domain: NodesLabelable, states: List[State], goals: List[Goal]) -> None:
     print("\n---Testing NodesLabelable---")
     torch.set_num_threads(1)
@@ -154,7 +170,8 @@ def test_nodeslabelable(domain: NodesLabelable, states: List[State], goals: List
 
     elapsed_time = time.time() - start_time
     states_per_sec = len(states) / elapsed_time
-    print(f"Labeled {len(states)} nodes in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
+    print(f"Labeled {len(states)} nodes, mean/min/max(std): {np.mean(labels):.2f}/{np.min(labels):.2f}/{np.max(labels):.2f}({np.std(labels):.2f}), "
+          f"in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
 
 
 def test_edgeslabelable(domain: EdgesLabelable, states: List[State], goals: List[Goal], actions: List[Action]) -> None:
@@ -168,7 +185,8 @@ def test_edgeslabelable(domain: EdgesLabelable, states: List[State], goals: List
 
     elapsed_time = time.time() - start_time
     states_per_sec = len(states) / elapsed_time
-    print(f"Labeled {len(states)} edges in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
+    print(f"Labeled {len(states)} edges, mean/min/max(std): {np.mean(labels):.2f}/{np.min(labels):.2f}/{np.max(labels):.2f}({np.std(labels):.2f}), "
+          f"in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
 
 
 def init_nnet(nnet_par: NNetPar) -> Tuple[nn.Module, torch.device]:
@@ -284,6 +302,8 @@ def time_test(domain: Domain, dx_nnet_par_l: Optional[List[DeepXubeNNetPar]], nu
         test_envenumerableacts(domain, states)
     if isinstance(domain, NodesLabelsSampleable):
         test_nodeslabelssampleable(domain, num_states, step_min, step_max)
+    if isinstance(domain, EdgesLabelsSampleable):
+        test_edgeslabelssampleable(domain, num_states, step_min, step_max)
     if isinstance(domain, NodesLabelable):
         test_nodeslabelable(domain, states, goals)
     if isinstance(domain, EdgesLabelable):
