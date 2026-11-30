@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 
 from deepxube.pytorch.nnet_utils import NNetParInfo, NNetPar, NNetCallable
 from deepxube.base.factory import DelimParser
-from deepxube.base.domain import Domain, State, Action, Goal, GoalSampleableFromState
+from deepxube.base.domain import Domain, State, Action, Goal, GoalSampleableFromState, ActsEnumFixed
 from deepxube.base.pathfind_fns import (PFNs, DeepXubeNNetPar, HeurVFn, HeurQFn, PolicyFn, HeurVNNetPar, HeurQNNetPar, PolicyNNetPar, UFNs,
                                         UFNsHeurV, UFNsHeurQ, UFNsPolicy)
 from deepxube.base.pathfinding import PathFind, PathFindSup, Instance, get_path, Node, EdgeQ
@@ -624,10 +624,10 @@ class UpdateSup(Update[D, PS, InstT, UFNsT], ABC):
         return pathfind.make_instances_sup(steps_gen, inst_infos)
 
     def _step_sync_main(self, pathfind: PS, times: Times) -> List[NDArray]:
-        raise NotImplementedError("No sync_main option for supervised update")
+        raise NotImplementedError("No sync_main option for sampled supervised update")
 
     def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        raise NotImplementedError("No replay buffer used with supervised update")
+        raise NotImplementedError("No replay buffer used with sampled supervised update")
 
     def _init_replay_buffer(self, max_size: int) -> None:
         pass
@@ -876,6 +876,21 @@ class UpdateHeurQ(UpdateHeur[D, P, InstT, UFNsHQ_T], ABC):
             return heurq_nnet_par.get_default_fn()
         else:
             return heurq_nnet_par.get_nnet_par_fn()
+
+
+class UpdateHeurQAll(UpdateHeurQ[ActsEnumFixed, P, InstT, UFNsHQ_T], ABC):
+    def get_train_shapes_dtypes(self) -> List[Tuple[Tuple[int, ...], np.dtype]]:
+        states, goals = self.domain.sample_problem_instances([0])
+        actions_fixed: List[Action] = self.domain.get_actions_fixed()
+        inputs_nnet: List[NDArray[Any]] = self.get_heurq_nnet_par().process_inputs(states, goals, [actions_fixed for _ in states],
+                                                                                   [None for _ in states]).inputs_nnet
+
+        shapes_dtypes: List[Tuple[Tuple[int, ...], np.dtype]] = []
+        for inputs_nnet_i in inputs_nnet:
+            shapes_dtypes.append((inputs_nnet_i[0].shape, inputs_nnet_i.dtype))
+        shapes_dtypes.append((tuple([len(actions_fixed)]), np.dtype(np.float64)))
+
+        return shapes_dtypes
 
 
 class UpdatePolicy(Update[D, P, InstT, UFNsP_T], ABC):

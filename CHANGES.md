@@ -18,6 +18,8 @@
 * Add %finished and step_probs to train_summary
 * Save optimizer
 * Add StepsBalanceable class to trainer.py so class can balance steps in a custom manner
+* Add ContextUpdateable class to pathfinding.py so Domain can decide how context is updated
+* QAll supervised Updater
 
 ## 0.3.1
 * Save .gif file of train_summary option

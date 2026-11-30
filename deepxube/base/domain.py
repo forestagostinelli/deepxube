@@ -342,7 +342,7 @@ class NodesLabelsSampleable(Domain[S, A, G]):
     def samp_nodes_and_labels(self, steps_gen: List[int]) -> Tuple[List[S], List[G], List[Any], List[float]]:
         """ Return states and goals with a supervised label for the cost-to-go. This label need not be the true cost-to-go.
 
-        :param steps_gen: Number of actions to take to sample nodes. Labels are the number of actions taken
+        :param steps_gen: Number of actions to take to sample nodes.
         :return: States, goals, contexts, labels
         """
         pass
@@ -353,8 +353,19 @@ class EdgesLabelsSampleable(Domain[S, A, G]):
     def samp_edges_and_labels(self, steps_gen: List[int]) -> Tuple[List[S], List[G], List[A], List[Any], List[float]]:
         """ Return states, goals, and actions with a supervised label for the cost-to-go. This label need not be the true cost-to-go.
 
-        :param steps_gen: Number of actions to take to sample nodes. Labels are the number of actions taken
+        :param steps_gen: Number of actions to take to sample nodes.
         :return: States, goals, actions, contexts, labels
+        """
+        pass
+
+
+class EdgesLabelsSampleableAll(ActsEnumFixed[S, A, G]):
+    @abstractmethod
+    def samp_edges_and_labels_all(self, steps_gen: List[int]) -> Tuple[List[S], List[G], List[Any], List[List[float]]]:
+        """ Return states, goals, and actions with a supervised label for the cost-to-go for all possible actions. This label need not be the true cost-to-go.
+
+        :param steps_gen: Number of actions to take to sample nodes.
+        :return: States, goals, contexts, labels for all possible actions (ordered according to get_actions_fixed)
         """
         pass
 

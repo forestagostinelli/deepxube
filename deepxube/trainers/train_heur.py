@@ -34,7 +34,9 @@ class TrainHeur(Train[HeurNNet, UpdateHeur], ABC):
     def _train_itr(self, batch: List[NDArray], first_itr_in_update: bool, times: Times) -> float:
         start_time = time.time()
         ctgs_batch_np: NDArray = batch[-1]
-        ctgs_batch_np = np.expand_dims(ctgs_batch_np.astype(np.float32), 1)
+        if len(ctgs_batch_np.shape) == 1:
+            ctgs_batch_np = np.expand_dims(ctgs_batch_np, 1)
+        ctgs_batch_np = ctgs_batch_np.astype(np.float32)
         batch = batch[:-1] + [ctgs_batch_np]
 
         self.nnet.train()
