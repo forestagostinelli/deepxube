@@ -80,14 +80,14 @@ class SPLASH1(nn.Module):
         if init == "RELU":
             self.coeff_left = Parameter(torch.zeros(1), requires_grad=True)
         elif init == "LINEAR":
-            self.coeff_left = Parameter(-torch.ones(1), requires_grad=True)
+            self.coeff_left = Parameter(torch.ones(1), requires_grad=True)
         else:
             raise ValueError("Unknown init %s" % init)
 
     def forward(self, x: Tensor) -> Tensor:
-        x = (self.coeff_right * nn.functional.relu(x)) - (self.coeff_left * nn.functional.relu(-x)) + self.output_bias
-
-        return x
+        slope = torch.where(x > 0, self.coeff_right, self.coeff_left)
+        return torch.addcmul(self.output_bias, slope, x)  # bias + slope * x
+        # return (self.coeff_right * nn.functional.relu(x)) - (self.coeff_left * nn.functional.relu(-x)) + self.output_bias
 
 
 class LinearAct(nn.Module):
@@ -219,7 +219,9 @@ class DeepSetEnc(nn.Module):
         n_valid = valid.sum(dim=1).clamp(min=1).to(smax_vals.dtype).view(b, 1, 1)
         smax = torch.softmax(smax_vals / n_valid.sqrt(), dim=1)
 
-        return (smax * enc_vals).sum(dim=1)
+        enc_out: Tensor = (smax * enc_vals).sum(dim=1)
+
+        return enc_out
 
 
 class FullyConnectedModel(nn.Module):
