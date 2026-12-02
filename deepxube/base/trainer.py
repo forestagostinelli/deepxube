@@ -191,9 +191,11 @@ def print_progress(cur: int, total: int, start_time: float,
     elapsed = time.time() - start_time
     rate = (cur - start_count) / elapsed if elapsed > 0 else 0.0
 
-    sys.stdout.write(f"\r|{bar}| {frac:6.1%} ({cur}/{total}) "
-                     f"[{elapsed:.2f}secs, {rate:,.1f}/sec]   ")
-    sys.stdout.flush()
+    # do not print to log file to avoid multiple re-drawn lines
+    out = sys.__stdout__
+    assert out is not None
+    out.write(f"\r|{bar}| {frac:6.1%} ({cur}/{total}) [{elapsed:.2f}secs, {rate:,.1f}/sec]   ")
+    out.flush()
 
 
 class Train(Generic[NNet, Up], ABC):
@@ -421,7 +423,13 @@ class Train(Generic[NNet, Up], ABC):
             for data in data_l:
                 self.db.add(data)
             print_progress(self.db.size(), num_gen, start_time)
-        print()
+
+        # do not print to log file since this is only for progress bar
+        out = sys.__stdout__
+        assert out is not None
+        out.write("\n")
+        out.flush()
+
         times.record_time("up_data", time.time() - start_time)
 
     def _train(self, times: Times) -> float:
