@@ -245,17 +245,18 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
         assert self.to_q is not None
 
         num_searches: int = num_gen // self.up_args.search_itrs
-        if self.up_args.v:
-            print(f"Generating {format(num_gen, ',')} training instances with at least {format(num_searches, ',')} searches")
+        start_up_info_l: List[str] = [f"Min searches: {num_searches}"]
 
         assert num_gen % self.up_args.search_itrs == 0, (f"Number of instances to generate per for this updater {num_gen} is not divisible by the max number "
                                                          f"of pathfinding iterations to take during the updater ({self.up_args.search_itrs})")
 
         up_batch_size: int = train_batch_size if (self.up_args.up_batch_size is None) else self.up_args.up_batch_size
         num_to_send_per: List[int] = split_evenly_w_max(num_searches, self.up_args.procs, min(up_batch_size, train_batch_size))
+        start_up_info_l.append(f"Min/Max search batch size: {min(num_to_send_per)}/{max(num_to_send_per)}")
         for num_to_send_per_i in num_to_send_per:
             if num_to_send_per_i > 0:
                 self.to_q.put(num_to_send_per_i)
+        print(f"Update Start Info - {', '.join(start_up_info_l)}")
 
     def get_update_data(self, nowait: bool = False) -> List[List[NDArray]]:
         assert self.from_q is not None
