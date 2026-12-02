@@ -255,7 +255,8 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
         min_to_send: int = min(num_to_send_per)
         max_to_send: int = max(num_to_send_per)
         start_up_info_l.append(f"Min/Max search batch size: {min_to_send}/{max_to_send}")
-        start_up_info_l.append(f"Min/Max parallel searches: {min_to_send * self.up_args.procs}/{max_to_send * self.up_args.procs}")
+        start_up_info_l.append(f"Min/Max searches in parallel ({self.up_args.procs} procs): "
+                               f"{min_to_send * self.up_args.procs}/{max_to_send * self.up_args.procs}")
         for num_to_send_per_i in num_to_send_per:
             if num_to_send_per_i > 0:
                 self.to_q.put(num_to_send_per_i)
