@@ -181,12 +181,18 @@ def update_optimizer(optimizer: Optimizer, nnet: Union[DataParallel, DeepXubeNNe
     nnet.update_optimizer(optimizer, train_itr)
 
 
-def print_progress(cur: int, total: int, width: int = 40) -> None:
+def print_progress(cur: int, total: int, start_time: float,
+                   start_count: int = 0, width: int = 40) -> None:
     cur = min(cur, total)
-    frac: float = cur / total if total > 0 else 1.0
-    filled: int = int(width * frac)
-    bar: str = "\u2588" * filled + "-" * (width - filled)
-    sys.stdout.write(f"\r|{bar}| {frac:6.1%} ({cur}/{total})")
+    frac = cur / total if total > 0 else 1.0
+    filled = int(width * frac)
+    bar = "\u2588" * filled + "-" * (width - filled)
+
+    elapsed = time.time() - start_time
+    rate = (cur - start_count) / elapsed if elapsed > 0 else 0.0
+
+    sys.stdout.write(f"\r|{bar}| {frac:6.1%} ({cur}/{total}) "
+                     f"[{elapsed:.2f}secs, {rate:,.1f}/sec]   ")
     sys.stdout.flush()
 
 
@@ -409,12 +415,12 @@ class Train(Generic[NNet, Up], ABC):
 
     def _get_update_data(self, num_gen: int, times: Times) -> None:
         start_time = time.time()
-        print_progress(self.db.size(), num_gen)
+        print_progress(self.db.size(), num_gen, start_time)
         while self.db.size() < num_gen:
             data_l: List[List[NDArray]] = self.updater.get_update_data()
             for data in data_l:
                 self.db.add(data)
-            print_progress(self.db.size(), num_gen)
+            print_progress(self.db.size(), num_gen, start_time)
         print()
         times.record_time("up_data", time.time() - start_time)
 
