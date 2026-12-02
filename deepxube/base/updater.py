@@ -252,7 +252,10 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
 
         up_batch_size: int = train_batch_size if (self.up_args.up_batch_size is None) else self.up_args.up_batch_size
         num_to_send_per: List[int] = split_evenly_w_max(num_searches, self.up_args.procs, min(up_batch_size, train_batch_size))
-        start_up_info_l.append(f"Min/Max search batch size: {min(num_to_send_per)}/{max(num_to_send_per)}")
+        min_to_send: int = min(num_to_send_per)
+        max_to_send: int = max(num_to_send_per)
+        start_up_info_l.append(f"Min/Max search batch size: {min_to_send}/{max_to_send}")
+        start_up_info_l.append(f"Min/Max parallel searches: {min_to_send * self.up_args.procs}/{max_to_send * self.up_args.procs}")
         for num_to_send_per_i in num_to_send_per:
             if num_to_send_per_i > 0:
                 self.to_q.put(num_to_send_per_i)
