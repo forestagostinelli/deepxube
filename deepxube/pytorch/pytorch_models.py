@@ -175,14 +175,11 @@ class ResnetModel(nn.Module):
 
 
 class DeepSetEnc(nn.Module):
-    def __init__(self, elem_enc_net: nn.Module, elem_enc_dim: int, set_enc_dim: int):
+    def __init__(self, elem_enc_net: nn.Module, elem_enc_dim: int):
         super().__init__()
 
         self.elem_enc_net: nn.Module = elem_enc_net
-
-        self.set_enc_dim: int = set_enc_dim
-        self.smax_net = nn.Linear(elem_enc_dim, self.set_enc_dim)
-        self.enc_val_net = nn.Linear(elem_enc_dim, self.set_enc_dim)
+        self.set_enc_dim: int = elem_enc_dim
 
     def forward(self, x: Tensor, valid: Tensor) -> Tensor:
         """
@@ -195,33 +192,23 @@ class DeepSetEnc(nn.Module):
 
         valid = valid.bool()
 
-        # encode only the valid elements, so padding never reaches the network and doesn't contaminate batch norm statistics
-        valid_flat = valid.reshape(-1)  # (b * n)
-        x_flat = x.reshape(b * n, *elem_shape)  # (b * n, *elem_shape)
-        enc_base = self.elem_enc_net(x_flat[valid_flat])  # (num_valid, *elem_enc_shape)
+        # encode all elements (note: this contaminates batch norm statistics)
+        encs_elem = self.elem_enc_net(x.reshape(b * n, *elem_shape))  # (b * n, *elem_enc_shape)
+        encs_elem = encs_elem.reshape(b, n, -1)  # (b, n, elem_enc_dim)
+        assert encs_elem.shape[2] == self.set_enc_dim, (
+            f"elem_enc_net output has {encs_elem.shape[2]} features, expected {self.set_enc_dim}"
+        )
 
-        # get softmax and corresponding values
-        enc_base = enc_base.flatten(1)  # (num_valid, elem_enc_dim), works when num_valid == 0
-        smax_valid = self.smax_net(enc_base)   # (num_valid, set_enc_dim)
-        vals_valid = self.enc_val_net(enc_base)  # (num_valid, set_enc_dim)
+        # mask padding so it never wins the max
+        neg_fill = torch.finfo(encs_elem.dtype).min
+        encs_elem = encs_elem.masked_fill(~valid.unsqueeze(-1), neg_fill)  # (b, n, set_enc_dim)
+        encs = encs_elem.amax(dim=1)  # (b, set_enc_dim)
 
-        # scatter back into full (b * n, set_enc_dim) tensors
-        neg_fill = torch.finfo(smax_valid.dtype).min
-        smax_vals = smax_valid.new_full((b * n, self.set_enc_dim), neg_fill)  # (b * n, set_enc_dim)
-        smax_vals[valid_flat] = smax_valid
-        enc_vals = vals_valid.new_zeros((b * n, self.set_enc_dim))  # (b * n, set_enc_dim)
-        enc_vals[valid_flat] = vals_valid
+        # sets with no valid elements would come out as neg_fill; output zeros instead
+        has_valid = valid.any(dim=1, keepdim=True)  # (b, 1)
+        encs = torch.where(has_valid, encs, torch.zeros_like(encs))
 
-        smax_vals = smax_vals.view(b, n, self.set_enc_dim)  # (b, n, set_enc_dim)
-        enc_vals = enc_vals.view(b, n, self.set_enc_dim)  # (b, n, set_enc_dim)
-
-        # temperature uses the number of real elements in each set
-        n_valid = valid.sum(dim=1).clamp(min=1).to(smax_vals.dtype).view(b, 1, 1)
-        smax = torch.softmax(smax_vals / n_valid.sqrt(), dim=1)
-
-        enc_out: Tensor = (smax * enc_vals).sum(dim=1)
-
-        return enc_out
+        return encs
 
 
 class FullyConnectedModel(nn.Module):
