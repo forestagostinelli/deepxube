@@ -3,7 +3,7 @@ import pytest  # type: ignore
 from typing import Type
 from deepxube.base.pathfinding import Node
 from deepxube.domains.cube3 import Cube3
-from deepxube.pathfinding.beam_search import InstanceBeam, InstanceNodeBeam, InstanceEdgeBeam
+from deepxube.pathfinding.beam_search import InstanceBeam, InstanceNodeBeam, InstanceEdgeBeamP, InstanceEdgeBeamQ
 from deepxube.pathfinding.graph_search import InstanceGraph, InstanceNodeGraph, InstanceEdgeGraph
 
 
@@ -13,7 +13,7 @@ def root_node() -> Node:
     return Node(states[0], goals[0], 0.0, 0.0, None, None, None, None, None)
 
 
-@pytest.mark.parametrize("instance_cls", [InstanceNodeBeam, InstanceEdgeBeam], ids=["node_beam", "edge_beam"],)
+@pytest.mark.parametrize("instance_cls", [InstanceNodeBeam, InstanceEdgeBeamP, InstanceEdgeBeamQ], ids=["node_beam", "edge_beam_p", "edge_beam_q"],)
 def test_instance_beam_defaults(instance_cls: Type[InstanceBeam], root_node: Node,) -> None:
     instance = instance_cls(root_node, None)
 

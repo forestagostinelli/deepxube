@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import List, Any, Type, Optional, TypeVar, Dict
 
 from deepxube.base.factory import Parser, DelimParser
-from deepxube.base.domain import Domain, ActsEnum, State, Goal
+from deepxube.base.domain import Domain, ActsEnum, State, Goal, Action
 from deepxube.base.pathfinding import (Instance, InstanceNode, InstanceEdge, Node, EdgeQ, PFNsT, PFNsHV_T, PFNsHQ_T, PathFind, PathFindNodeStatic,
                                        PathFindEdgeStatic, PathFindActsPolicy, PathFindSetPolicy, PathFindSetHeurV, PathFindSetHeurQ, PathFindActsEnum)
 from deepxube.base.pathfind_fns import PFNsHeurV, PFNsHeurQ, PFNsPolicy, PFNsHeurVPolicy, PFNsHeurQPolicy
@@ -120,7 +120,7 @@ class InstanceNodeBeam(InstanceNode, InstanceBeam):
         return [nodes[idx] for idx in next_idxs]
 
 
-class InstanceEdgeBeam(InstanceEdge, InstanceBeam):
+class InstanceEdgeBeam(InstanceEdge, InstanceBeam, ABC):
     def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.beam_edges: List[EdgeQ] = []
@@ -128,14 +128,48 @@ class InstanceEdgeBeam(InstanceEdge, InstanceBeam):
     def filter_popped_nodes(self, nodes: List[Node]) -> List[Node]:
         return nodes
 
-    def push_pop_edges(self, edges: List[EdgeQ], costs: List[float]) -> List[EdgeQ]:
-        next_idxs: List[int] = self.select_idxs_from_logits(costs)
-        return [edges[idx] for idx in next_idxs]
+
+class InstanceEdgeBeamP(InstanceEdgeBeam):
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
+        nodes_rep_flat: List[Node] = []
+        actions_flat: List[Action] = []
+        probs_flat: List[float] = []
+        for node in nodes:
+            assert node.act_probs is not None
+            actions: List[Action] = node.act_probs[0]
+            nodes_rep_flat.extend([node] * len(actions))
+            actions_flat.extend(actions)
+            probs_flat.extend(node.act_probs[1])
+
+        next_idxs: List[int] = self.select_idxs_from_logits(probs_flat)
+
+        edgeq_next: List[EdgeQ] = [EdgeQ(nodes_rep_flat[next_idx], actions_flat[next_idx], probs_flat[next_idx]) for next_idx in next_idxs]
+
+        return edgeq_next
+
+
+class InstanceEdgeBeamQ(InstanceEdgeBeam):
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
+        nodes_rep_flat: List[Node] = []
+        actions_flat: List[Action] = []
+        qvals_flat: List[float] = []
+        for node in nodes:
+            assert node.q_values is not None
+            actions: List[Action] = node.q_values[0]
+            nodes_rep_flat.extend([node] * len(actions))
+            actions_flat.extend(actions)
+            qvals_flat.extend(node.q_values[1])
+
+        next_idxs: List[int] = self.select_idxs_from_logits([-x for x in qvals_flat])
+
+        edgeq_next: List[EdgeQ] = [EdgeQ(nodes_rep_flat[next_idx], actions_flat[next_idx], qvals_flat[next_idx]) for next_idx in next_idxs]
+
+        return edgeq_next
 
 
 @pathfinding_factory.register_class("beam_p")
-class BeamSearchPolicy(BeamSearch[Domain, PFNsPolicy, InstanceEdgeBeam], PathFindEdgeStatic[Domain, PFNsPolicy, InstanceEdgeBeam],
-                       PathFindActsPolicy[Domain, PFNsPolicy, InstanceEdgeBeam], PathFindSetPolicy[Domain, PFNsPolicy, InstanceEdgeBeam]):
+class BeamSearchPolicy(BeamSearch[Domain, PFNsPolicy, InstanceEdgeBeamP], PathFindEdgeStatic[Domain, PFNsPolicy, InstanceEdgeBeamP],
+                       PathFindActsPolicy[Domain, PFNsPolicy, InstanceEdgeBeamP], PathFindSetPolicy[Domain, PFNsPolicy, InstanceEdgeBeamP]):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
@@ -149,21 +183,10 @@ class BeamSearchPolicy(BeamSearch[Domain, PFNsPolicy, InstanceEdgeBeam], PathFin
         return "Beam search with policy that samples edges with corresponding probabilities"
 
     def make_instances(self, states: List[State], goals: List[Goal], inst_infos: Optional[List[Any]] = None, compute_root_vals: bool = True,
-                       beam_size: Optional[int] = None, temp: Optional[float] = None, eps: Optional[float] = None) -> List[InstanceEdgeBeam]:
+                       beam_size: Optional[int] = None, temp: Optional[float] = None, eps: Optional[float] = None) -> List[InstanceEdgeBeamP]:
         nodes_root: List[Node] = self._create_root_nodes(states, goals)
-        instances: List[InstanceEdgeBeam] = self._construct_instances(InstanceEdgeBeam, nodes_root, inst_infos, beam_size, temp, eps, True)
+        instances: List[InstanceEdgeBeamP] = self._construct_instances(InstanceEdgeBeamP, nodes_root, inst_infos, beam_size, temp, eps, True)
         return instances
-
-    def _compute_costs(self, instances: List[InstanceEdgeBeam], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        start_time = time.time()
-        logits_by_inst: List[List[float]] = []
-        for edges in edges_by_inst:
-            logits: List[float] = [edge.q_val for edge in edges]  # corresponds to prob densities
-            logits_by_inst.append(logits)
-
-        self.times.record_time("logits", time.time() - start_time)
-
-        return logits_by_inst
 
 
 class BeamSearchHeurNode(BeamSearch[D, PFNsHV_T, InstanceNodeBeam], PathFindNodeStatic[D, PFNsHV_T, InstanceNodeBeam],
@@ -189,23 +212,12 @@ class BeamSearchHeurNode(BeamSearch[D, PFNsHV_T, InstanceNodeBeam], PathFindNode
         return logits_by_inst
 
 
-class BeamSearchHeurEdge(BeamSearch[D, PFNsHQ_T, InstanceEdgeBeam], PathFindEdgeStatic[D, PFNsHQ_T, InstanceEdgeBeam],
-                         PathFindSetHeurQ[D, PFNsHQ_T, InstanceEdgeBeam], ABC):
+class BeamSearchHeurEdge(BeamSearch[D, PFNsHQ_T, InstanceEdgeBeamQ], PathFindEdgeStatic[D, PFNsHQ_T, InstanceEdgeBeamQ],
+                         PathFindSetHeurQ[D, PFNsHQ_T, InstanceEdgeBeamQ], ABC):
     def make_instances(self, states: List[State], goals: List[Goal], inst_infos: Optional[List[Any]] = None, compute_root_vals: bool = True,
-                       beam_size: Optional[int] = None, temp: Optional[float] = None, eps: Optional[float] = None) -> List[InstanceEdgeBeam]:
+                       beam_size: Optional[int] = None, temp: Optional[float] = None, eps: Optional[float] = None) -> List[InstanceEdgeBeamQ]:
         nodes_root: List[Node] = self._create_root_nodes(states, goals)
-        return self._construct_instances(InstanceEdgeBeam, nodes_root, inst_infos, beam_size, temp, eps, True)
-
-    def _compute_costs(self, instances: List[InstanceEdgeBeam], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        start_time = time.time()
-        logits_by_inst: List[List[float]] = []
-        for edges in edges_by_inst:
-            logits: List[float] = [-edge.q_val for edge in edges]
-            logits_by_inst.append(logits)
-
-        self.times.record_time("logits", time.time() - start_time)
-
-        return logits_by_inst
+        return self._construct_instances(InstanceEdgeBeamQ, nodes_root, inst_infos, beam_size, temp, eps, True)
 
 
 @pathfinding_factory.register_class("beam_v")
@@ -224,7 +236,7 @@ class BeamSearchHeurNodeActsEnum(BeamSearchHeurNode[ActsEnum, PFNsHeurV], PathFi
 
 
 @pathfinding_factory.register_class("beam_q")
-class BeamSearchHeurEdgeActsEnum(BeamSearchHeurEdge[ActsEnum, PFNsHeurQ], PathFindActsEnum[ActsEnum, PFNsHeurQ, InstanceEdgeBeam]):
+class BeamSearchHeurEdgeActsEnum(BeamSearchHeurEdge[ActsEnum, PFNsHeurQ], PathFindActsEnum[ActsEnum, PFNsHeurQ, InstanceEdgeBeamQ]):
     @staticmethod
     def domain_type() -> Type[ActsEnum]:
         return ActsEnum
@@ -258,7 +270,7 @@ class BeamSearchHeurNodeActsPolicy(BeamSearchHeurNode[Domain, PFNsHeurVPolicy], 
 
 
 @pathfinding_factory.register_class("beam_q_p")
-class BeamSearchHeurEdgeActsPolicy(BeamSearchHeurEdge[Domain, PFNsHeurQPolicy], PathFindActsPolicy[Domain, PFNsHeurQPolicy, InstanceEdgeBeam]):
+class BeamSearchHeurEdgeActsPolicy(BeamSearchHeurEdge[Domain, PFNsHeurQPolicy], PathFindActsPolicy[Domain, PFNsHeurQPolicy, InstanceEdgeBeamQ]):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain

@@ -20,6 +20,11 @@
 * Add StepsBalanceable class to trainer.py so class can balance steps in a custom manner
 * Add ContextUpdateable class to pathfinding.py so Domain can decide how context is updated
 * QAll supervised Updater
+* Update batch size can be larger than train batch size if not doing sync_main
+* Q* search now maintains a priority queue of a tuples where each tuple contains a
+node, heap of actions heapified by qvalue, and path cost of the action with the lowest q-value. Leads to a significantly smaller priority queue and 
+ significantly fewer EdgeQ constructor calls.
+
 
 ## 0.3.1
 * Save .gif file of train_summary option

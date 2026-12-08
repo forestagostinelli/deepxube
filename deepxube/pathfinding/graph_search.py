@@ -1,7 +1,7 @@
 from abc import ABC
 from typing import List, Any, Type, Optional, TypeVar, Generic, Tuple, Dict
 from deepxube.base.factory import DelimParser
-from deepxube.base.domain import Domain, ActsEnum, State, Goal
+from deepxube.base.domain import Domain, ActsEnum, State, Goal, Action
 from deepxube.base.pathfinding import (Instance, InstanceNode, InstanceEdge, Node, EdgeQ, PFNsT, PFNsHV_T, PFNsHQ_T, PathFind,
                                        PathFindNodeStatic, PathFindEdgeStatic, PathFindActsPolicy, PathFindSetHeurV, PathFindSetHeurQ, PathFindActsEnum)
 from deepxube.base.pathfind_fns import PFNsHeurV, PFNsHeurQ, PFNsHeurVPolicy, PFNsHeurQPolicy
@@ -13,14 +13,14 @@ import random
 import time
 
 
-SchOver = TypeVar("SchOver")
+OpenElem = TypeVar("OpenElem")
 
 
-class InstanceGraph(Instance, Generic[SchOver]):
+class InstanceGraph(Instance, Generic[OpenElem]):
     def __init__(self, *args: Any, batch_size: int = 1, weight: float = 1.0, eps: float = 0.0, finished_heur_thresh: Optional[float] = None,
                  **kwargs: Any):
         super().__init__(*args, **kwargs)
-        self.open_set: List[Tuple[float, int, SchOver]] = []
+        self.open_set: List[Tuple[float, int, OpenElem]] = []
         self.heappush_count: int = 0
         self.closed_dict: Dict[State, float] = {}
         self.ub: float = np.inf
@@ -53,30 +53,20 @@ class InstanceGraph(Instance, Generic[SchOver]):
         else:
             return False
 
-    def _push_to_open(self, sch_over_l: List[SchOver], costs: List[float]) -> None:
-        for sch_over, cost in zip(sch_over_l, costs, strict=True):
-            heappush(self.open_set, (cost, self.heappush_count, sch_over))
-            self.heappush_count += 1
+    def _push_to_open(self, open_elem: OpenElem, cost: float) -> None:
+        heappush(self.open_set, (cost, self.heappush_count, open_elem))
+        self.heappush_count += 1
 
-    def _pop_from_open(self) -> List[SchOver]:
-        num_to_pop: int = min(self.batch_size, len(self.open_set))
+    def _pop_from_open(self) -> Tuple[float, int, OpenElem]:
+        elem_popped: Tuple[float, int, OpenElem]
+        if random.random() < self.eps:
+            pop_idx: int = random.randrange(0, len(self.open_set))
+            elem_popped = self.open_set.pop(pop_idx)
+            heapify(self.open_set)
+        else:
+            elem_popped = heappop(self.open_set)
 
-        elems_popped: List[Tuple[float, int, SchOver]] = []
-        for _ in range(num_to_pop):
-            if random.random() < self.eps:
-                pop_idx: int = random.randrange(0, len(self.open_set))
-                elems_popped.append(self.open_set.pop(pop_idx))
-                heapify(self.open_set)
-            else:
-                elems_popped.append(heappop(self.open_set))
-
-        sch_over_popped: List[SchOver] = [elem_popped[2] for elem_popped in elems_popped]
-
-        if len(elems_popped) > 0:
-            cost_first: float = elems_popped[0][0]
-            self.lb = max(cost_first, self.lb)
-
-        return sch_over_popped
+        return elem_popped
 
     def _check_closed(self, nodes: List[Node]) -> List[Node]:
         nodes_ret: List[Node] = []
@@ -135,17 +125,70 @@ class InstanceNodeGraph(InstanceNode, InstanceGraph[Node]):
         return self._check_closed(nodes)
 
     def push_pop_nodes(self, nodes: List[Node], costs: List[float]) -> List[Node]:
-        self._push_to_open(nodes, costs)
-        return self._pop_from_open()
+        # push
+        for node, cost in zip(nodes, costs, strict=True):
+            self._push_to_open(node, cost)
+
+        # pop
+        num_to_pop: int = min(self.batch_size, len(self.open_set))
+        popped: List[Tuple[float, int, Node]] = [self._pop_from_open() for _ in range(num_to_pop)]
+
+        # lb
+        if len(popped) > 0:
+            cost_first: float = popped[0][0]
+            self.lb = max(cost_first, self.lb)
+
+        nodes_popped: List[Node] = [popped_i[2] for popped_i in popped]
+        return nodes_popped
 
 
-class InstanceEdgeGraph(InstanceEdge, InstanceGraph[EdgeQ]):
+NodeQAHeap = Tuple[Node, List[Tuple[float, int, Action]], float]
+
+
+class InstanceEdgeGraph(InstanceEdge, InstanceGraph[NodeQAHeap]):
     def filter_popped_nodes(self, nodes: List[Node]) -> List[Node]:
         return self._check_closed(nodes)
 
-    def push_pop_edges(self, edges: List[EdgeQ], costs: List[float]) -> List[EdgeQ]:
-        self._push_to_open(edges, costs)
-        return self._pop_from_open()
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
+        # push init
+        for node in nodes:
+            assert node.q_values is not None
+            actions: List[Action] = node.q_values[0]
+            qvals: List[float] = node.q_values[1]
+            qvals_acts_heap: List[Tuple[float, int, Action]] = [(qval, i, act) for i, (qval, act) in enumerate(zip(qvals, actions, strict=True))]
+
+            heapify(qvals_acts_heap)
+
+            path_cost_weighted: float = self.weight * node.path_cost
+            self._push_to_open((node, qvals_acts_heap, path_cost_weighted), path_cost_weighted + qvals_acts_heap[0][0])
+
+        # pop edges
+        num_to_pop: int = min(self.batch_size, len(self.open_set))
+        popped: List[Tuple[float, EdgeQ]] = []
+        for _ in range(num_to_pop):
+            # pop
+            elem_popped: Tuple[float, int, NodeQAHeap] = self._pop_from_open()
+            node_popped: Node = elem_popped[2][0]
+            qvals_acts_heap_popped: List[Tuple[float, int, Action]] = elem_popped[2][1]
+            qvals_act_next: Tuple[float, int, Action] = heappop(qvals_acts_heap_popped)
+
+            assert node_popped.q_values is not None
+            edge_popped: EdgeQ = EdgeQ(node_popped, qvals_act_next[2], qvals_act_next[1])
+
+            popped.append((elem_popped[0], edge_popped))
+
+            # push
+            if len(qvals_acts_heap_popped) > 0:
+                path_cost_weighted = elem_popped[2][2]
+                self._push_to_open((node_popped, qvals_acts_heap_popped, path_cost_weighted), path_cost_weighted + qvals_acts_heap_popped[0][0])
+
+        # lb
+        if len(popped) > 0:
+            cost_first: float = popped[0][0]
+            self.lb = max(cost_first, self.lb)
+
+        edges_popped: List[EdgeQ] = [popped_i[1] for popped_i in popped]
+        return edges_popped
 
 
 class GraphSearchHeurNode(GraphSearch[D, PFNsHV_T, InstanceNodeGraph], PathFindNodeStatic[D, PFNsHV_T, InstanceNodeGraph],
@@ -175,19 +218,6 @@ class GraphSearchHeurEdge(GraphSearch[D, PFNsHQ_T, InstanceEdgeGraph], PathFindE
                        batch_size: Optional[int] = None, weight: Optional[float] = None, eps: Optional[float] = None) -> List[InstanceEdgeGraph]:
         nodes_root: List[Node] = self._create_root_nodes(states, goals)
         return self._construct_instances(InstanceEdgeGraph, nodes_root, inst_infos, batch_size, weight, eps, True)
-
-    def _compute_costs(self, instances: List[InstanceEdgeGraph], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        start_time = time.time()
-        edges_flat: List[EdgeQ] = misc_utils.flatten(edges_by_inst)[0]
-        weights_flat, split_idxs = misc_utils.flatten([[instance.weight] * len(edges) for instance, edges in zip(instances, edges_by_inst, strict=True)])
-        path_costs_flat: List[float] = [edge.node.path_cost for edge in edges_flat]
-        qvals_flat: List[float] = [edge.q_val for edge in edges_flat]
-        costs_flat: List[float] = ((np.array(weights_flat) * np.array(path_costs_flat)) + np.array(qvals_flat)).tolist()
-        costs_by_inst: List[List[float]] = misc_utils.unflatten(costs_flat, split_idxs)
-
-        self.times.record_time("cost", time.time() - start_time)
-
-        return costs_by_inst
 
 
 @pathfinding_factory.register_class("graph_v")

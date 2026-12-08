@@ -570,28 +570,6 @@ class PathFindEdge(PathFind[D, PFNsT, I]):  # TODO add nodes popped
 
         return nodes_next_by_inst
 
-    def _get_edges(self, nodes_by_inst: List[List[Node]]) -> List[List[EdgeQ]]:
-        # make edges
-        start_time = time.time()
-        edges_by_inst: List[List[EdgeQ]] = []
-
-        for nodes in nodes_by_inst:
-            edges: List[EdgeQ] = []
-            for node in nodes:
-                action_vals: Optional[Tuple[List[Action], List[float]]] = None
-                if node.q_values is not None:
-                    action_vals = node.q_values
-                elif node.act_probs is not None:
-                    action_vals = node.act_probs
-
-                assert action_vals is not None
-                for action, act_val in zip(action_vals[0], action_vals[1], strict=True):
-                    edges.append(EdgeQ(node, action, act_val))
-            edges_by_inst.append(edges)
-        self.times.record_time("edges", time.time() - start_time)
-
-        return edges_by_inst
-
     @abstractmethod
     def _get_next_edges(self, nodes_popped_by_inst: List[List[Node]], instances: List[I]) -> List[List[EdgeQ]]:
         pass
@@ -616,7 +594,7 @@ class InstanceEdge(Instance, ABC):
         pass
 
     @abstractmethod
-    def push_pop_edges(self, edges: List[EdgeQ], costs: List[float]) -> List[EdgeQ]:
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
         pass
 
 
@@ -648,11 +626,7 @@ class PathFindNodeStatic(PathFindNode[D, PFNsT, INode_T]):
         return nodes_next_by_inst
 
 
-class PathFindEdgeStatic(PathFindEdge[D, PFNsT, IEdge_T]):
-    @abstractmethod
-    def _compute_costs(self, instances: List[IEdge_T], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        pass
-
+class PathFindEdgeStatic(PathFindEdge[D, PFNsT, IEdge_T], ABC):
     def _get_next_edges(self, nodes_popped_by_inst: List[List[Node]], instances: List[IEdge_T]) -> List[List[EdgeQ]]:
         # filter popped nodes
         start_time = time.time()
@@ -660,17 +634,11 @@ class PathFindEdgeStatic(PathFindEdge[D, PFNsT, IEdge_T]):
             nodes_popped_by_inst[inst_idx] = instance.filter_popped_nodes(nodes_popped_by_inst[inst_idx])
         self.times.record_time("filt", time.time() - start_time)
 
-        # expand
-        edges_exp_by_inst: List[List[EdgeQ]] = self._get_edges(nodes_popped_by_inst)
-
-        # get costs
-        costs_by_inst: List[List[float]] = self._compute_costs(instances, edges_exp_by_inst)
-
         # push
         start_time = time.time()
         edges_next_by_inst: List[List[EdgeQ]] = []
-        for instance, edges_exp, costs in zip(instances, edges_exp_by_inst, costs_by_inst, strict=True):
-            edges_next_by_inst.append(instance.push_pop_edges(edges_exp, costs))
+        for instance, nodes_popped in zip(instances, nodes_popped_by_inst, strict=True):
+            edges_next_by_inst.append(instance.push_pop_edges(nodes_popped))
         self.times.record_time("pushpop", time.time() - start_time)
 
         return edges_next_by_inst

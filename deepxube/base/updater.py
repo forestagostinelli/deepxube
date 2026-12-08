@@ -156,6 +156,7 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
         self.from_main_qs: List[Queue] = []
         self.q_id: int = 0
         self.nnet_par_info_main: Optional[NNetParInfo] = None
+        self.use_default_init: bool = True
 
     @abstractmethod
     def get_train_shapes_dtypes(self) -> List[Tuple[Tuple[int, ...], np.dtype]]:
@@ -164,6 +165,9 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
     @abstractmethod
     def get_train_nnet_par(self) -> DeepXubeNNetPar:
         pass
+
+    def set_use_default_init(self, val: bool) -> None:
+        self.use_default_init = val
 
     def set_nnet_par_info_l(self) -> None:
         for nnet_par in self.up_fns.get_up_fns() + list(self.domain_nnet_pars.values()):
@@ -251,7 +255,11 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
                                                          f"of pathfinding iterations to take during the updater ({self.up_args.search_itrs})")
 
         up_batch_size: int = train_batch_size if (self.up_args.up_batch_size is None) else self.up_args.up_batch_size
-        num_to_send_per: List[int] = split_evenly_w_max(num_searches, self.up_args.procs, min(up_batch_size, train_batch_size))
+        max_batch_size: int = up_batch_size
+        if self.up_args.sync_main:
+            max_batch_size = min(up_batch_size, train_batch_size)
+
+        num_to_send_per: List[int] = split_evenly_w_max(num_searches, self.up_args.procs, max_batch_size)
         min_to_send: int = min(num_to_send_per)
         max_to_send: int = max(num_to_send_per)
         start_up_info_l.append(f"Min/Max searches in parallel ({self.up_args.procs} procs): "
@@ -840,7 +848,7 @@ class UpdateHeurV(UpdateHeur[D, P, InstT, UFNsHV_T], ABC):
     def _get_targ_heurv_fn(self) -> HeurVFn:
         heurv_nnet_par: HeurVNNetPar = self.get_heurv_nnet_par()
         update_num: int = self.targ_update_nums[heurv_nnet_par.get_field_name()]
-        if update_num == 0:
+        if (update_num == 0) and self.use_default_init:
             return heurv_nnet_par.get_default_fn()
         else:
             return heurv_nnet_par.get_nnet_par_fn()
@@ -878,7 +886,7 @@ class UpdateHeurQ(UpdateHeur[D, P, InstT, UFNsHQ_T], ABC):
     def _get_targ_heurq_fn(self) -> HeurQFn:
         heurq_nnet_par: HeurQNNetPar = self.get_heurq_nnet_par()
         update_num: int = self.targ_update_nums[heurq_nnet_par.get_field_name()]
-        if update_num == 0:
+        if (update_num == 0) and self.use_default_init:
             return heurq_nnet_par.get_default_fn()
         else:
             return heurq_nnet_par.get_nnet_par_fn()
@@ -929,7 +937,7 @@ class UpdatePolicy(Update[D, P, InstT, UFNsP_T], ABC):
     def _get_targ_policy_fn(self) -> PolicyFn:
         policy_nnet_par: PolicyNNetPar = self.get_policy_nnet_par()
         update_num: int = self.targ_update_nums[policy_nnet_par.get_field_name()]
-        if update_num == 0:
+        if (update_num == 0) and self.use_default_init:
             return policy_nnet_par.get_default_fn()
         else:
             return policy_nnet_par.get_nnet_par_fn()

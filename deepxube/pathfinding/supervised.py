@@ -40,7 +40,7 @@ class InstanceEdgeSup(InstanceEdge, InstanceSup):
     def filter_popped_nodes(self, nodes: List[Node]) -> List[Node]:
         raise NotImplementedError
 
-    def push_pop_edges(self, edges: List[EdgeQ], costs: List[float]) -> List[EdgeQ]:
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
         raise NotImplementedError
 
 
@@ -53,7 +53,7 @@ class InstanceEdgeSupAll(InstanceEdge, InstanceSup):
     def filter_popped_nodes(self, nodes: List[Node]) -> List[Node]:
         raise NotImplementedError
 
-    def push_pop_edges(self, edges: List[EdgeQ], costs: List[float]) -> List[EdgeQ]:
+    def push_pop_edges(self, nodes: List[Node]) -> List[EdgeQ]:
         raise NotImplementedError
 
 
@@ -134,9 +134,6 @@ class PathFindEdgeSup(PathFindEdgeStatic[EdgesLabelsSampleable, Any, InstanceEdg
 
         return [], edges
 
-    def _compute_costs(self, instances: List[InstanceEdgeSup], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        raise NotImplementedError
-
     def make_instances_sup(self, steps_gen: List[int], inst_infos: Optional[List[Any]]) -> List[InstanceEdgeSup]:
         # get edges and labels
         start_time = time.time()
@@ -187,9 +184,6 @@ class PathFindEdgeSupAll(PathFindEdgeStatic[EdgesLabelsSampleableAll, Any, Insta
 
         return [], edges
 
-    def _compute_costs(self, instances: List[InstanceEdgeSupAll], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        raise NotImplementedError
-
     def make_instances_sup(self, steps_gen: List[int], inst_infos: Optional[List[Any]]) -> List[InstanceEdgeSupAll]:
         # get edges and labels
         start_time = time.time()
@@ -238,9 +232,6 @@ class PathFindEdgeSamp(PathFindEdgeStatic[EdgesSampleable, Any, InstanceEdgeSup]
         self.times.record_time("is_solved", time.time() - start_time)
 
         return [], edges
-
-    def _compute_costs(self, instances: List[InstanceEdgeSup], edges_by_inst: List[List[EdgeQ]]) -> List[List[float]]:
-        raise NotImplementedError
 
     def make_instances_sup(self, steps_gen: List[int], inst_infos: Optional[List[Any]]) -> List[InstanceEdgeSup]:
         # get edges and labels

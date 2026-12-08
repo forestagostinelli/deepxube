@@ -118,8 +118,8 @@ class HeurNNet(DeepXubeNNet[In]):
         return loss_mse, info
 
     def _forward_train(self, inputs: List[Tensor]) -> List[Tensor]:
-        ctgs_targ: Tensor = inputs.pop(-1)
-        ctgs_nnet: Tensor = self._forward_heur(inputs)
+        ctgs_targ: Tensor = inputs[-1]
+        ctgs_nnet: Tensor = self._forward_heur(inputs[:-1])
 
         return [ctgs_nnet, ctgs_targ]
 
