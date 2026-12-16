@@ -5,8 +5,8 @@ from torch import Tensor
 import torch.nn as nn
 from torch.multiprocessing import Queue, get_context
 
-from deepxube.base.domain import (Domain, ActsEnum, StartGoalWalkable, State, Goal, Action, NodesLabelsSampleable, EdgesLabelsSampleable, NodesLabelable,
-                                  EdgesLabelable)
+from deepxube.base.domain import (Domain, ActsEnum, StartGoalWalkable, State, Goal, Action, NodesLabelsSampleable, EdgesLabelsSampleable,
+                                  EdgesLabelsSampleableAll, NodesLabelable, EdgesLabelable)
 from deepxube.pytorch.nnet_utils import NNetPar
 from deepxube.base.nnet import PolicyNNet
 from deepxube.base.pathfind_fns import PolicyFn, HeurNNetPar, HeurVNNetPar, HeurQNNetPar, PolicyNNetPar, DeepXubeNNetPar
@@ -159,6 +159,21 @@ def test_edgeslabelssampleable(domain: EdgesLabelsSampleable, num_states: int, s
     print(f"Sampled {len(states)} labeled edges in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
 
 
+def test_edgeslabelssampleable_all(domain: EdgesLabelsSampleableAll, num_states: int, step_min: int, step_max: int) -> None:
+    print("\n---Testing EdgesLabelsSampleableAll---")
+    torch.set_num_threads(1)
+
+    # expand
+    start_time = time.time()
+    steps: List[int] = np.asarray(np.random.randint(step_min, step_max + 1, size=num_states)).tolist()
+    states, goals, ctxs, labels = domain.samp_edges_and_labels_all(steps)
+    assert len(states) == len(goals) == len(ctxs) == len(labels)
+
+    elapsed_time = time.time() - start_time
+    states_per_sec = len(states) / elapsed_time
+    print(f"Sampled {len(states)} sets of labeled edges in %s seconds (%.2f/second)" % (elapsed_time, states_per_sec))
+
+
 def test_nodeslabelable(domain: NodesLabelable, states: List[State], goals: List[Goal]) -> None:
     print("\n---Testing NodesLabelable---")
     torch.set_num_threads(1)
@@ -304,6 +319,8 @@ def time_test(domain: Domain, dx_nnet_par_l: Optional[List[DeepXubeNNetPar]], nu
         test_nodeslabelssampleable(domain, num_states, step_min, step_max)
     if isinstance(domain, EdgesLabelsSampleable):
         test_edgeslabelssampleable(domain, num_states, step_min, step_max)
+    if isinstance(domain, EdgesLabelsSampleableAll):
+        test_edgeslabelssampleable_all(domain, num_states, step_min, step_max)
     if isinstance(domain, NodesLabelable):
         test_nodeslabelable(domain, states, goals)
     if isinstance(domain, EdgesLabelable):
