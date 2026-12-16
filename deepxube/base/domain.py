@@ -80,6 +80,7 @@ class Domain(ABC, Generic[S, A, G]):
     """
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.nnet_par_dict: Dict[str, NNetPar] = dict()
+        self.updater_nnet_par_dict: Dict[str, NNetPar] = dict()
 
     @abstractmethod
     def sample_problem_instances(self, num_steps_l: List[int], times: Optional[Times] = None) -> Tuple[List[S], List[G]]:
@@ -163,6 +164,15 @@ class Domain(ABC, Generic[S, A, G]):
 
         return states_walk, actions_l, path_costs
 
+    def set_updater_nnet_par_dict(self, updater_nnet_par_dict: Dict[str, NNetPar]) -> None:
+        self.updater_nnet_par_dict = updater_nnet_par_dict.copy()
+
+    def clear_updater_nnet_par_dict(self) -> None:
+        self.updater_nnet_par_dict = dict()
+
+    def _add_nnet_par(self, nnet_name: str, nnet_par: NNetPar) -> None:
+        self.nnet_par_dict[nnet_name] = nnet_par
+
     def get_nnet_par_dict(self) -> Dict[str, NNetPar]:
         """
 
@@ -197,8 +207,28 @@ class Domain(ABC, Generic[S, A, G]):
 
         return nnet_fn
 
-    def _add_nnet_par(self, nnet_name: str, nnet_par: NNetPar) -> None:
-        self.nnet_par_dict[nnet_name] = nnet_par
+    def get_updater_nnet_fn(self, nnet_par_name: str) -> NNetCallable:
+        """
+
+        :param nnet_par_name: Name of NNetPar that updater uses
+        :return: NNetCallable
+        """
+        nnet_par: NNetPar = self.updater_nnet_par_dict[nnet_par_name]
+        nnet_fn: NNetCallable = nnet_par.get_nnet_par_fn()
+
+        return nnet_fn
+
+    def post_update(self, procs: int, proc_id: int, train_dir: str, train_itr: int) -> None:
+        """ A function that can optionally be implemented after an update to do custom functionality, such as save results of tests store information
+        for the next update. Each parallel updater process calls the post_update method.
+
+        :param procs: Total number of processors
+        :param proc_id: id of process calling this method (zero-indexed)
+        :param train_dir: Training directory
+        :param train_itr: Training iteration
+        :return:
+        """
+        pass
 
     def __getstate__(self) -> Dict:
         return self.__dict__

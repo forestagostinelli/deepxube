@@ -22,8 +22,15 @@
 * QAll supervised Updater
 * Update batch size can be larger than train batch size if not doing sync_main
 * Q* search now maintains a priority queue of a tuples where each tuple contains a
-node, heap of actions heapified by qvalue, and path cost of the action with the lowest q-value. Leads to a significantly smaller priority queue and 
- significantly fewer EdgeQ constructor calls.
+node, tuple of qvals and actions, and path cost of the action with the lowest q-value. 
+argmin is called on the qvals each pop and the index of the qval is set to np.inf before
+putting it back in the queue. Implementation optimized for large number of edges with few
+pops for each set of edges corresponding to a node.
+* Beam search made faster using numpy arrays.
+Leads to a significantly smaller priority queue and significantly fewer EdgeQ constructor calls.
+* Add --viz argument to solve to visualize while solving
+* Give domains updater NNetPar dict so it can access it during update
+* Add post-update method to Domain
 
 
 ## 0.3.1

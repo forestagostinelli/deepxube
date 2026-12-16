@@ -183,6 +183,10 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
         for nnet_par in self.up_fns.get_up_fns() + list(self.domain_nnet_pars.values()):
             nnet_par.start_nnet_runners(device, on_gpu, self.up_args.nnet_batch_size)
 
+    def stop_nnet_runners(self) -> None:
+        for nnet_par in self.up_fns.get_up_fns() + list(self.domain_nnet_pars.values()):
+            nnet_par.stop_nnet_runners()
+
     def init_nnet_fns(self) -> None:
         for nnet_par in self.up_fns.get_up_fns() + list(self.domain_nnet_pars.values()):
             nnet_par.init_nnet_par_fn()
@@ -236,14 +240,14 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
 
         return to_main_q, self.from_main_qs
 
-    def start_update(self, step_probs: List[float], num_gen: int, train_batch_size: int,
+    def start_update(self, step_probs: List[float], num_gen: int, train_batch_size: int, train_dir: str, train_itr: int,
                      device: torch.device, on_gpu: bool) -> None:
         # start parallel nnet runners
         self.start_nnet_runners(device, on_gpu)
 
         # put update data
         for proc_idx, from_main_q in enumerate(self.from_main_qs):
-            from_main_q.put((step_probs, self.targ_update_nums.copy()))
+            from_main_q.put((step_probs, self.targ_update_nums.copy(), train_dir, train_itr))
 
         # put work information on to_q
         assert self.to_q is not None
@@ -329,8 +333,7 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
         print(f"Times - {times_up.get_time_str()}")
 
         # clean up clean up everybody do your share
-        for nnet_par in self.up_fns.get_up_fns() + list(self.domain_nnet_pars.values()):
-            nnet_par.stop_nnet_runners()
+        self.stop_nnet_runners()
 
         self.num_generated = 0
 
@@ -363,14 +366,16 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
 
         while True:
             assert self.from_main_q is not None
-            data_q: Optional[Tuple[List[float], Dict[str, int]]] = self.from_main_q.get()
+            data_q: Optional[Tuple[List[float], Dict[str, int], str, int]] = self.from_main_q.get()
             if data_q is None:
                 break
             times: Times = Times()
 
-            step_probs, targ_update_nums = data_q
+            step_probs, targ_update_nums, train_dir, train_itr = data_q
             self.targ_update_nums = targ_update_nums.copy()
             self.init_nnet_fns()
+            up_nnet_par_dict: Dict[str, NNetPar] = dict([(field_name, self.up_fns.get_up_fn(field_name)) for field_name in self.up_fns.get_field_names()])
+            self.domain.set_updater_nnet_par_dict(up_nnet_par_dict.copy())
 
             # init pathfind fns
             pathfind_fn_dict: Dict[str, NNetCallable] = dict()
@@ -428,8 +433,15 @@ class Update(Generic[D, P, InstT, UFNsT], ABC):
                 gc.collect()
                 times.record_time("gc", time.time() - start_time)
 
+            # post update
+            start_time = time.time()
+            self.domain.post_update(self.up_args.procs, self.q_id, train_dir, train_itr)
+            times.record_time("post_up", time.time() - start_time)
+
             from_q.put((times, step_to_pathperf, self.get_rb_size(), self.get_rb_max_size()))
+
             self.clear_nnet_fns()
+            self.domain.clear_updater_nnet_par_dict()
         self.to_main_q = None
         self.from_main_q = None
         self.nnet_par_info_main = None

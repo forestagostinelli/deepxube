@@ -9,6 +9,7 @@ from deepxube.factories.pathfinding_factory import pathfinding_factory
 from deepxube.utils import misc_utils
 from heapq import heappush, heappop, heapify
 import numpy as np
+from numpy.typing import NDArray
 import random
 import time
 
@@ -142,10 +143,10 @@ class InstanceNodeGraph(InstanceNode, InstanceGraph[Node]):
         return nodes_popped
 
 
-NodeQAHeap = Tuple[Node, List[Tuple[float, int, Action]], float]
+NodeQA = Tuple[Node, Tuple[NDArray, List[Action], int], float]
 
 
-class InstanceEdgeGraph(InstanceEdge, InstanceGraph[NodeQAHeap]):
+class InstanceEdgeGraph(InstanceEdge, InstanceGraph[NodeQA]):
     def filter_popped_nodes(self, nodes: List[Node]) -> List[Node]:
         return self._check_closed(nodes)
 
@@ -155,32 +156,40 @@ class InstanceEdgeGraph(InstanceEdge, InstanceGraph[NodeQAHeap]):
             assert node.q_values is not None
             actions: List[Action] = node.q_values[0]
             qvals: List[float] = node.q_values[1]
-            qvals_acts_heap: List[Tuple[float, int, Action]] = [(qval, i, act) for i, (qval, act) in enumerate(zip(qvals, actions, strict=True))]
+            qvals_np: NDArray = np.array(qvals).astype(np.float64)
 
-            heapify(qvals_acts_heap)
+            # qvals_acts_heap: List[Tuple[float, int, Action]] = [(qval, i, act) for i, (qval, act) in enumerate(zip(qvals, actions, strict=True))]
+            # heapify(qvals_acts_heap)
 
             path_cost_weighted: float = self.weight * node.path_cost
-            self._push_to_open((node, qvals_acts_heap, path_cost_weighted), path_cost_weighted + qvals_acts_heap[0][0])
+            self._push_elem_to_open(node, qvals_np, actions, path_cost_weighted)
+            # self._push_to_open((node, (qvals_np, actions, qvals_argmin), path_cost_weighted), path_cost_weighted + qval_min)
 
         # pop edges
         num_to_pop: int = min(self.batch_size, len(self.open_set))
         popped: List[Tuple[float, EdgeQ]] = []
         for _ in range(num_to_pop):
             # pop
-            elem_popped: Tuple[float, int, NodeQAHeap] = self._pop_from_open()
+            elem_popped: Tuple[float, int, NodeQA] = self._pop_from_open()
             node_popped: Node = elem_popped[2][0]
-            qvals_acts_heap_popped: List[Tuple[float, int, Action]] = elem_popped[2][1]
-            qvals_act_next: Tuple[float, int, Action] = heappop(qvals_acts_heap_popped)
+            qvals_np, actions, qval_argmin = elem_popped[2][1]
+
+            act_next: Action = actions[qval_argmin]
+            qval_next: float = float(qvals_np[qval_argmin])
+            qvals_np[qval_argmin] = np.inf
+
+            # qvals_act_next: Tuple[float, int, Action] = heappop(qvals_acts_heap_popped)
 
             assert node_popped.q_values is not None
-            edge_popped: EdgeQ = EdgeQ(node_popped, qvals_act_next[2], qvals_act_next[1])
+            edge_popped: EdgeQ = EdgeQ(node_popped, act_next, qval_next)
 
             popped.append((elem_popped[0], edge_popped))
 
             # push
-            if len(qvals_acts_heap_popped) > 0:
-                path_cost_weighted = elem_popped[2][2]
-                self._push_to_open((node_popped, qvals_acts_heap_popped, path_cost_weighted), path_cost_weighted + qvals_acts_heap_popped[0][0])
+            self._push_elem_to_open(node_popped, qvals_np, actions, elem_popped[2][2])
+            # if len(qvals_acts_heap_popped) > 0:
+            #    path_cost_weighted = elem_popped[2][2]
+            #    self._push_to_open((node_popped, qvals_acts_heap_popped, path_cost_weighted), path_cost_weighted + qvals_acts_heap_popped[0][0])
 
         # lb
         if len(popped) > 0:
@@ -189,6 +198,13 @@ class InstanceEdgeGraph(InstanceEdge, InstanceGraph[NodeQAHeap]):
 
         edges_popped: List[EdgeQ] = [popped_i[1] for popped_i in popped]
         return edges_popped
+
+    def _push_elem_to_open(self, node: Node, qvals_np: NDArray, actions: List[Action], path_cost_weighted: float) -> None:
+        qvals_argmin: int = int(np.argmin(qvals_np))
+        qval_min: float = float(qvals_np[qvals_argmin])
+
+        if qval_min < np.inf:
+            self._push_to_open((node, (qvals_np, actions, qvals_argmin), path_cost_weighted), path_cost_weighted + qval_min)
 
 
 class GraphSearchHeurNode(GraphSearch[D, PFNsHV_T, InstanceNodeGraph], PathFindNodeStatic[D, PFNsHV_T, InstanceNodeGraph],
@@ -293,7 +309,7 @@ class GraphSearchParser(DelimParser):
         super().__init__()
         self.add_argument("B", "batch_size", int, "Batch size")
         self.add_argument("W", "weight", float, "Weight on path cost")
-        self.add_argument("E", "eps", float, "Probability of randomly expanding a node")
+        self.add_argument("E", "eps", float, "Probability of randomly popping an element from open")
         self.add_argument("F", "finished_heur_thresh", float, "Heuristic value threshold for popped nodes (excluding root) below which search finishes, "
                                                               "even if not solved.")
 

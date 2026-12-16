@@ -8,7 +8,9 @@ from deepxube.base.pathfinding import (Instance, InstanceNode, InstanceEdge, Nod
 from deepxube.base.pathfind_fns import PFNsHeurV, PFNsHeurQ, PFNsPolicy, PFNsHeurVPolicy, PFNsHeurQPolicy
 from deepxube.factories.pathfinding_factory import pathfinding_factory
 from deepxube.utils.misc_utils import boltzmann
+
 import numpy as np
+from numpy.typing import NDArray
 import time
 import re
 
@@ -33,10 +35,10 @@ class InstanceBeam(Instance, ABC):
                 if (self.goal_node is None) or (self.goal_node.path_cost > node.path_cost):
                     self.goal_node = node
 
-    def select_idxs_from_logits(self, logits: List[float]) -> List[int]:
-        num_logits: int = len(logits)
+    def select_idxs_from_logits(self, logits: NDArray[np.float64]) -> List[int]:
+        num_logits: int = logits.shape[0]
         next_idxs: List[int]
-        if len(logits) <= self.beam_size:
+        if num_logits <= self.beam_size:
             next_idxs = list(range(num_logits))
         else:
             # get next idxs
@@ -44,7 +46,7 @@ class InstanceBeam(Instance, ABC):
                 next_idxs = (np.argpartition(logits, -self.beam_size)[-self.beam_size:]).tolist()
             else:
                 # select next according to boltzmann
-                probs: List[float] = boltzmann(logits, self.temp)
+                probs: NDArray[np.float64] = boltzmann(logits, self.temp)
                 next_idxs = np.random.choice(num_logits, size=self.beam_size, replace=False, p=probs).tolist()
 
             # randomly select index
@@ -116,7 +118,7 @@ class InstanceNodeBeam(InstanceNode, InstanceBeam):
         return nodes
 
     def push_pop_nodes(self, nodes: List[Node], costs: List[float]) -> List[Node]:
-        next_idxs: List[int] = self.select_idxs_from_logits(costs)
+        next_idxs: List[int] = self.select_idxs_from_logits(np.array(costs))
         return [nodes[idx] for idx in next_idxs]
 
 
@@ -141,7 +143,7 @@ class InstanceEdgeBeamP(InstanceEdgeBeam):
             actions_flat.extend(actions)
             probs_flat.extend(node.act_probs[1])
 
-        next_idxs: List[int] = self.select_idxs_from_logits(probs_flat)
+        next_idxs: List[int] = self.select_idxs_from_logits(np.array(probs_flat))
 
         edgeq_next: List[EdgeQ] = [EdgeQ(nodes_rep_flat[next_idx], actions_flat[next_idx], probs_flat[next_idx]) for next_idx in next_idxs]
 
@@ -160,7 +162,7 @@ class InstanceEdgeBeamQ(InstanceEdgeBeam):
             actions_flat.extend(actions)
             qvals_flat.extend(node.q_values[1])
 
-        next_idxs: List[int] = self.select_idxs_from_logits([-x for x in qvals_flat])
+        next_idxs: List[int] = self.select_idxs_from_logits(-np.array(qvals_flat))
 
         edgeq_next: List[EdgeQ] = [EdgeQ(nodes_rep_flat[next_idx], actions_flat[next_idx], qvals_flat[next_idx]) for next_idx in next_idxs]
 

@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 import torch
 
 from deepxube.pytorch.nnet_utils import get_device
-from deepxube.base.domain import Domain, State, Action, Goal, ActsEnum
+from deepxube.base.domain import Domain, State, Action, Goal, ActsEnum, StateGoalVizable
 from deepxube.base.pathfinding import Node, Instance, get_path
 from deepxube.factories.pathfind_fns_factory import get_path_fns_nnet_par_dict
 from deepxube.factories.pathfinding_factory import get_pathfind_from_arg
@@ -17,10 +17,21 @@ from deepxube.utils.command_line_utils import print_command
 from deepxube.utils.pathfind_utils import is_valid_soln, HeurVPathfind
 import numpy as np
 
+import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
+
 import pickle
 import os
 import time
 import sys
+
+
+def _viz_state_goal_update(domain: Domain, state: State, goal: Goal, fig: Optional[Figure]) -> None:
+    assert fig is not None
+    fig.clear()
+    assert isinstance(domain, StateGoalVizable)
+    domain.visualize_state_goal(state, goal, fig)
+    fig.canvas.draw()
 
 
 def policy_fn_rand(domain: Domain, states: List[State], num_rand: int) -> Tuple[List[List[Action]], List[List[float]]]:
@@ -66,6 +77,10 @@ def parse_solve(parser: ArgumentParser) -> None:
     parser.add_argument('--start_idx', type=int, default=None, help="Index of instance at which to start. Useful for debugging.")
     parser.add_argument('--save_inst', action='store_true', default=False, help="Set to save instances")
 
+    # viz
+    parser.add_argument('--viz', action='store_true', default=False, help="Set to visualize the latest popped node")
+    parser.add_argument('--v_time', type=float, default=0.01, help="Pause time for each image shown. If 0.0 is given, then waits for user input.")
+
     parser.add_argument('--redo', action='store_true', default=False, help="Set to redo already completed instances")
     parser.add_argument('--verbose', action='store_true', default=False, help="Set for verbose")
     parser.add_argument('--debug', action='store_true', default=False, help="Set when debugging with breakpoints")
@@ -109,6 +124,12 @@ def solve_cli(args: argparse.Namespace) -> None:
 
     # domain
     domain, domain_name = get_domain_from_arg(args.domain)
+
+    # viz
+    fig: Optional[Figure] = None
+    if args.viz:
+        fig = plt.figure(figsize=(5, 5))
+        plt.show(block=False)
 
     # parse nnet fn args
     fns: List[str] = []
@@ -163,8 +184,20 @@ def solve_cli(args: argparse.Namespace) -> None:
         num_itrs: int = 0
         instance: Instance = pathfind.make_instances([state], [goal], None, True)[0]
         pathfind.add_instances([instance])
+        if args.viz:
+            _viz_state_goal_update(domain, state, goal, fig)
+
         while not min(x.finished() for x in pathfind.instances):
             pathfind.step(verbose=args.verbose)
+            if args.viz:
+                node_last_popped: Node = pathfind.instances[0].get_nodes_popped()[-1]
+                _viz_state_goal_update(domain, node_last_popped.state, goal, fig)
+                if args.v_time == 0.0:
+                    plt.pause(0.0001)
+                    input("Visualizing. Press enter to continue.\n")
+                else:
+                    plt.pause(float(args.v_time))
+
             num_itrs += 1
             if (args.time_limit >= 0) and ((time.time() - start_time) > args.time_limit):
                 break

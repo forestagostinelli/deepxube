@@ -373,7 +373,7 @@ class Train(Generic[NNet, Up], ABC):
 
         step_probs: List[float] = self.status.step_probs.copy()
         self.train_summary.update_itr_to_step_probs_stats(step_probs, self.status.itr)
-        self.updater.start_update(step_probs, num_gen, self.train_args.batch_size, self.device, self.on_gpu)
+        self.updater.start_update(step_probs, num_gen, self.train_args.batch_size, self.nnet_dir, self.status.itr, self.device, self.on_gpu)
         times.record_time("up_start", time.time() - start_time)
 
         # do training

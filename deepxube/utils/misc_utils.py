@@ -1,4 +1,4 @@
-from typing import List, Tuple, Any, Union, Set, cast
+from typing import List, Tuple, Any, Union, Set
 import numpy as np
 import math
 import re
@@ -69,15 +69,14 @@ def random_subset(set_orig: Union[Set[Any], frozenset[Any]], keep_prob: bool) ->
     return rand_subset
 
 
-def boltzmann(vals: List[float], temp: float) -> List[float]:
-    if len(vals) == 1:
-        return [1.0]
+def boltzmann(vals_np: NDArray[np.float64], temp: float) -> NDArray[np.float64]:
+    if vals_np.shape[0] == 1:
+        return np.array([1.0])
     else:
-        vals_np: NDArray[np.float64] = np.array(vals)
         exp_vals_np: NDArray[np.float64] = np.exp((1.0 / temp) * (vals_np - np.max(vals_np)))
         probs_np: NDArray[np.float64] = exp_vals_np / np.sum(exp_vals_np)
 
-        return cast(List[float], probs_np.tolist())
+        return probs_np
 
 
 def scalar_stats(data: NDArray) -> str:
