@@ -31,6 +31,7 @@ Leads to a significantly smaller priority queue and significantly fewer EdgeQ co
 * Add --viz argument to solve to visualize while solving
 * Give domains updater NNetPar dict so it can access it during update
 * Add post-update method to Domain
+* Add replay buffer to supervised updater
 
 
 ## 0.3.1

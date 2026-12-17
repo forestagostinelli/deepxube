@@ -11,9 +11,11 @@ ReplayPElem = Tuple[State, Goal, Action, Any]
 
 ReplayVLabElem = Tuple[State, Goal, Any, float]
 ReplayQLabElem = Tuple[State, Goal, Action, Any, float]
+ReplayQAllLabElem = Tuple[State, Goal, Any, List[float]]
 
 InputV = Tuple[List[State], List[Goal], List[Any]]
 InputQ = Tuple[List[State], List[Goal], List[Action], List[Any]]
+InputQAll = Tuple[List[State], List[Goal], List[Any]]
 InputP = Tuple[List[State], List[Goal], List[Action], List[Any]]
 
 ReplayV = List[bool]
@@ -22,6 +24,7 @@ ReplayP = Optional[None]
 
 ReplayVLab = List[float]
 ReplayQLab = List[float]
+ReplayQAllLab = List[List[float]]
 
 Elem = TypeVar('Elem')
 ID_T = TypeVar('ID_T')
@@ -128,3 +131,17 @@ class ReplayBufferQLab(ReplayBuffer[ReplayQLabElem, InputQ, ReplayQLab]):
         labels: List[float] = [replay_q_elem[4] for replay_q_elem in elems]
 
         return (states, goals, actions, contexts), labels
+
+
+class ReplayBufferQAllLab(ReplayBuffer[ReplayQAllLabElem, InputQAll, ReplayQAllLab]):
+    def add(self, input_data: InputQAll, replay_data: ReplayQAllLab) -> None:
+        data: List[ReplayQAllLabElem] = list(zip(*input_data, replay_data, strict=True))
+        self.deque.extend(data)
+
+    def _elems_to_ret(self, elems: List[ReplayQAllLabElem]) -> Tuple[InputQAll, ReplayQAllLab]:
+        states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
+        goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
+        contexts: List[Any] = [replay_q_elem[2] for replay_q_elem in elems]
+        labels: List[List[float]] = [replay_q_elem[3] for replay_q_elem in elems]
+
+        return (states, goals, contexts), labels

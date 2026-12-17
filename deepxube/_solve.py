@@ -79,6 +79,7 @@ def parse_solve(parser: ArgumentParser) -> None:
 
     # viz
     parser.add_argument('--viz', action='store_true', default=False, help="Set to visualize the latest popped node")
+    parser.add_argument('--v_freq', type=int, default=1, help="Viz every given number of iterations")
     parser.add_argument('--v_time', type=float, default=0.01, help="Pause time for each image shown. If 0.0 is given, then waits for user input.")
 
     parser.add_argument('--redo', action='store_true', default=False, help="Set to redo already completed instances")
@@ -189,7 +190,7 @@ def solve_cli(args: argparse.Namespace) -> None:
 
         while not min(x.finished() for x in pathfind.instances):
             pathfind.step(verbose=args.verbose)
-            if args.viz:
+            if args.viz and (num_itrs % args.v_freq == 0):
                 node_last_popped: Node = pathfind.instances[0].get_nodes_popped()[-1]
                 _viz_state_goal_update(domain, node_last_popped.state, goal, fig)
                 if args.v_time == 0.0:

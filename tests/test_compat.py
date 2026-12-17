@@ -7,8 +7,7 @@ from deepxube.factories.updater_factory import get_updater_from_args
 from deepxube.factories.trainer_factory import get_trainer_from_args
 from deepxube.pytorch import nnet_utils
 from itertools import product
-import shutil
-import os
+from pathlib import Path
 
 
 cases_compat = (
@@ -21,13 +20,11 @@ cases_compat = (
 
 
 @pytest.mark.parametrize("fn_str,pathfind_str,up_str,tr_str", cases_compat)
-def test_train_compat(fn_str: str, pathfind_str: str, up_str: str, tr_str: str) -> None:
+def test_train_compat(fn_str: str, pathfind_str: str, up_str: str, tr_str: str, tmp_path: Path) -> None:
     domain_str: str = "grid.7d"
     nnet_name_args: str = "resnet_fc.100H_1B_bn"
     device, devices, on_gpu = nnet_utils.get_device()
-    save_dir: str = "tests/dummy/"
-    if os.path.exists(save_dir):
-        shutil.rmtree(save_dir)
+    save_dir: str = f"{tmp_path}/model/"
 
     domain, domain_name = get_domain_from_arg(domain_str)
     pathfind_fns, updater_fns = get_path_up_fns(domain, domain_name, [f"{fn_str},{nnet_name_args}"], device)
