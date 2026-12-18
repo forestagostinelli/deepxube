@@ -7,16 +7,16 @@ from numpy.typing import NDArray
 from deepxube.base.domain import Domain, GoalSampleableFromState, State, Goal, Action
 from deepxube.base.pathfinding import PathFindSetHeurV, PathFindSetHeurQ, PathFindSetPolicy, Node, EdgeQ, Instance
 from deepxube.base.pathfind_fns import UFNsHeurV, UFNsHeurQ, UFNsPolicy
-from deepxube.base.updater import (UpdateHeurVPathFind, UpdateHeurQPathFind, UpdatePolicyPathFind, UpdatePathFindHER, UpdatePathFindKeepGoal, UpdateRL, D,
-                                   UpdateRLParser, UFNsHV_T, UFNsHQ_T, UFNsP_T, OutOne)
+from deepxube.base.updater import (UpdateHeurVPathFind, UpdateHeurQOnePathFind, UpdatePolicyPathFind, UpdatePathFindKeepGoal, UpdateHER, UpdateRL, D,
+                                   UpdateRLParser, UFNsHV_T, UFNsHQ_T, UFNsP_T, OutQOne)
 from deepxube.factories.updater_factory import updater_factory
 from deepxube.utils.rl_utils import vi_backup
-from deepxube.utils.replay_buffer_utils import ReplayBufferV, ReplayBufferQ, ReplayBufferP, ReplayV, ReplayQ, ReplayP, InputV, InputQ, InputP
+from deepxube.utils.replay_buffer_utils import ReplayBufferV, ReplayBufferQ, ReplayBufferP, ReplayV, ReplayQ, ReplayP, InputNode, InputEdge
 from deepxube.utils.timing_utils import Times
 
 
 class UpdateHeurVRL(UpdateHeurVPathFind[D, PathFindSetHeurV, Instance, UFNsHV_T, ReplayBufferV, ReplayV],
-                    UpdateRL[D, PathFindSetHeurV, Instance, UFNsHV_T, InputV, OutOne, ReplayBufferV, ReplayV], ABC):
+                    UpdateRL[D, PathFindSetHeurV, Instance, UFNsHV_T, InputNode, OutQOne, ReplayBufferV, ReplayV], ABC):
     @staticmethod
     def pathfind_type() -> Type[PathFindSetHeurV]:
         return PathFindSetHeurV
@@ -24,7 +24,7 @@ class UpdateHeurVRL(UpdateHeurVPathFind[D, PathFindSetHeurV, Instance, UFNsHV_T,
     def _get_rb(self, max_size: int) -> ReplayBufferV:
         return ReplayBufferV(max_size)
 
-    def _get_rb_data(self, popped: List[Node]) -> ReplayV:
+    def _get_rb_data_popped(self, popped: List[Node]) -> ReplayV:
         is_solved_l: List[bool] = []
         for node in popped:
             assert node.is_solved is not None
@@ -32,7 +32,7 @@ class UpdateHeurVRL(UpdateHeurVPathFind[D, PathFindSetHeurV, Instance, UFNsHV_T,
 
         return is_solved_l
 
-    def _get_outputs_rb(self, input_data: InputV, replay_data: ReplayV) -> List[float]:
+    def _get_outputs_rb(self, input_data: InputNode, replay_data: ReplayV) -> List[float]:
         # expand states
         states: List[State] = input_data[0]
         goals: List[Goal] = input_data[1]
@@ -46,8 +46,8 @@ class UpdateHeurVRL(UpdateHeurVPathFind[D, PathFindSetHeurV, Instance, UFNsHV_T,
         return ctgs_backup_l
 
 
-class UpdateHeurQRL(UpdateHeurQPathFind[D, PathFindSetHeurQ, Instance, UFNsHQ_T, ReplayBufferQ, ReplayQ],
-                    UpdateRL[D, PathFindSetHeurQ, Instance, UFNsHQ_T, InputQ, OutOne, ReplayBufferQ, ReplayQ], ABC):
+class UpdateHeurQRL(UpdateHeurQOnePathFind[D, PathFindSetHeurQ, Instance, UFNsHQ_T, ReplayBufferQ, ReplayQ],
+                    UpdateRL[D, PathFindSetHeurQ, Instance, UFNsHQ_T, InputEdge, OutQOne, ReplayBufferQ, ReplayQ], ABC):
     @staticmethod
     def pathfind_type() -> Type[PathFindSetHeurQ]:
         return PathFindSetHeurQ
@@ -55,7 +55,7 @@ class UpdateHeurQRL(UpdateHeurQPathFind[D, PathFindSetHeurQ, Instance, UFNsHQ_T,
     def _get_rb(self, max_size: int) -> ReplayBufferQ:
         return ReplayBufferQ(max_size)
 
-    def _get_rb_data(self, popped: List[EdgeQ]) -> ReplayQ:
+    def _get_rb_data_popped(self, popped: List[EdgeQ]) -> ReplayQ:
         nodes: List[Node] = [edge.node for edge in popped]
 
         is_solved_l: List[bool] = []
@@ -70,7 +70,7 @@ class UpdateHeurQRL(UpdateHeurQPathFind[D, PathFindSetHeurQ, Instance, UFNsHQ_T,
 
         return is_solved_l, tcs, states_next
 
-    def _get_outputs_rb(self, input_data: InputQ, replay_data: ReplayQ) -> List[float]:
+    def _get_outputs_rb(self, input_data: InputEdge, replay_data: ReplayQ) -> List[float]:
         goals: List[Goal] = input_data[1]
         contexts: List[Any] = input_data[3]
         is_solved_l: List[bool] = replay_data[0]
@@ -90,7 +90,7 @@ class UpdateHeurQRL(UpdateHeurQPathFind[D, PathFindSetHeurQ, Instance, UFNsHQ_T,
 
 
 class UpdatePolicyRL(UpdatePolicyPathFind[D, PathFindSetPolicy, Instance, UFNsP_T, ReplayBufferP, ReplayP],
-                     UpdateRL[D, PathFindSetPolicy, Instance, UFNsP_T, InputP, OutOne, ReplayBufferP, ReplayP], ABC):
+                     UpdateRL[D, PathFindSetPolicy, Instance, UFNsP_T, InputEdge, OutQOne, ReplayBufferP, ReplayP], ABC):
     @staticmethod
     def pathfind_type() -> Type[PathFindSetPolicy]:
         return PathFindSetPolicy
@@ -98,20 +98,22 @@ class UpdatePolicyRL(UpdatePolicyPathFind[D, PathFindSetPolicy, Instance, UFNsP_
     def _get_rb(self, max_size: int) -> ReplayBufferP:
         return ReplayBufferP(max_size)
 
-    def _get_rb_data(self, popped: List[EdgeQ]) -> ReplayP:
+    def _get_rb_data_popped(self, popped: List[EdgeQ]) -> ReplayP:
         return None
 
-    def _get_outputs_rb(self, input_data: InputQ, replay_data: ReplayP) -> List[float]:
+    def _get_outputs_rb(self, input_data: InputEdge, replay_data: ReplayP) -> List[float]:
         return []
 
 
 class UpdateHeurVRLKeepGoalABC(UpdateHeurVRL[Domain, UFNsHV_T],
-                               UpdatePathFindKeepGoal[Domain, PathFindSetHeurV, Instance, UFNsHV_T, InputV, OutOne, ReplayBufferV, ReplayV, Node], ABC):
+                               UpdatePathFindKeepGoal[Domain, PathFindSetHeurV, Instance, UFNsHV_T, InputNode, OutQOne, ReplayBufferV, ReplayV, Node], ABC):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
 
-    def _get_outputs_no_rb(self, popped: List[Node], instances: List[Instance]) -> List[float]:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> List[float]:
+        popped: List[Node] = self._get_instance_schover(instances)
+
         if not self.up_rl_args.lhbl:
             for node in popped:
                 node.bellman_backup()
@@ -130,12 +132,14 @@ class UpdateHeurVRLKeepGoalABC(UpdateHeurVRL[Domain, UFNsHV_T],
 
 
 class UpdateHeurQRLKeepGoalABC(UpdateHeurQRL[Domain, UFNsHQ_T],
-                               UpdatePathFindKeepGoal[Domain, PathFindSetHeurQ, Instance, UFNsHQ_T, InputQ, OutOne, ReplayBufferQ, ReplayQ, EdgeQ], ABC):
+                               UpdatePathFindKeepGoal[Domain, PathFindSetHeurQ, Instance, UFNsHQ_T, InputEdge, OutQOne, ReplayBufferQ, ReplayQ, EdgeQ], ABC):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
 
-    def _get_outputs_no_rb(self, popped: List[EdgeQ], instances: List[Instance]) -> List[float]:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> List[float]:
+        popped: List[EdgeQ] = self._get_instance_schover(instances)
+
         if not self.up_rl_args.lhbl:
             if self.up_rl_args.ub_heur_solns:
                 for edge in popped:
@@ -157,47 +161,47 @@ class UpdateHeurQRLKeepGoalABC(UpdateHeurQRL[Domain, UFNsHQ_T],
 
 
 class UpdatePolicyRLKeepGoalABC(UpdatePolicyRL[Domain, UFNsP_T],
-                                UpdatePathFindKeepGoal[Domain, PathFindSetPolicy, Instance, UFNsP_T, InputQ, OutOne, ReplayBufferP, ReplayP, EdgeQ], ABC):
+                                UpdatePathFindKeepGoal[Domain, PathFindSetPolicy, Instance, UFNsP_T, InputEdge, OutQOne, ReplayBufferP, ReplayP, EdgeQ], ABC):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
 
-    def _get_outputs_no_rb(self, popped: List[EdgeQ], instances: List[Instance]) -> List[float]:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> List[float]:
         return []
 
 
 class UpdateHeurVRLHERABC(UpdateHeurVRL[GoalSampleableFromState, UFNsHV_T],
-                          UpdatePathFindHER[GoalSampleableFromState, PathFindSetHeurV, Instance, UFNsHV_T, InputV, OutOne, ReplayBufferV, ReplayV, Node],
+                          UpdateHER[GoalSampleableFromState, PathFindSetHeurV, Instance, UFNsHV_T, InputNode, OutQOne, ReplayBufferV, ReplayV],
                           ABC):
     @staticmethod
     def domain_type() -> Type[GoalSampleableFromState]:
         return GoalSampleableFromState
 
-    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputV, ReplayV, int]:
+    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputNode, ReplayV, int]:
         states, goals, contexts, is_solved_l = self._get_her_node_data(instances, goals_inst_her, times)
         return (states, goals, contexts), is_solved_l, len(states)
 
 
 class UpdateHeurQRLHERABC(UpdateHeurQRL[GoalSampleableFromState, UFNsHQ_T],
-                          UpdatePathFindHER[GoalSampleableFromState, PathFindSetHeurQ, Instance, UFNsHQ_T, InputQ, OutOne, ReplayBufferQ, ReplayQ, EdgeQ],
+                          UpdateHER[GoalSampleableFromState, PathFindSetHeurQ, Instance, UFNsHQ_T, InputEdge, OutQOne, ReplayBufferQ, ReplayQ],
                           ABC):
     @staticmethod
     def domain_type() -> Type[GoalSampleableFromState]:
         return GoalSampleableFromState
 
-    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputQ, ReplayQ, int]:
+    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputEdge, ReplayQ, int]:
         states, goals, actions, contexts, is_solved_l, tcs, states_next = self._get_her_edge_data(instances, goals_inst_her, times)
         return (states, goals, actions, contexts), (is_solved_l, tcs, states_next), len(states)
 
 
 class UpdatePolicyRLHERABC(UpdatePolicyRL[GoalSampleableFromState, UFNsP_T],
-                           UpdatePathFindHER[GoalSampleableFromState, PathFindSetPolicy, Instance, UFNsP_T, InputQ, OutOne, ReplayBufferP, ReplayP, EdgeQ],
+                           UpdateHER[GoalSampleableFromState, PathFindSetPolicy, Instance, UFNsP_T, InputEdge, OutQOne, ReplayBufferP, ReplayP],
                            ABC):
     @staticmethod
     def domain_type() -> Type[GoalSampleableFromState]:
         return GoalSampleableFromState
 
-    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputQ, ReplayP, int]:
+    def _get_her_data(self, instances: List[Instance], goals_inst_her: List[Goal], times: Times) -> Tuple[InputEdge, ReplayP, int]:
         states, goals, actions, contexts, _, _, _ = self._get_her_edge_data(instances, goals_inst_her, times)
         return (states, goals, actions, contexts), None, len(states)
 

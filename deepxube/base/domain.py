@@ -411,7 +411,6 @@ class EdgesSampleable(Domain[S, A, G]):
         pass
 
 
-# Protocols
 class NodesLabelable(Domain[S, A, G]):
     @abstractmethod
     def label_nodes(self, states: List[S], goals: List[G], contexts: List[Any]) -> List[float]:
@@ -435,6 +434,19 @@ class EdgesLabelable(Domain[S, A, G]):
         :param actions: Actions
         :param contexts: Additional context
         :return: labels
+        """
+        pass
+
+
+class EdgesLabelableAll(ActsEnumFixed[S, A, G]):
+    @abstractmethod
+    def label_edges_all(self, states: List[S], goals: List[G], contexts: List[Any]) -> List[List[float]]:
+        """ Return an estimate of the cost-to-go of the given states, goals, for all possible actions
+
+        :param states: States
+        :param goals: Goals
+        :param contexts: Additional context
+        :return: labels for all possible actions (ordered according to get_actions_fixed)
         """
         pass
 

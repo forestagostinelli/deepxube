@@ -32,6 +32,7 @@ Leads to a significantly smaller priority queue and significantly fewer EdgeQ co
 * Give domains updater NNetPar dict so it can access it during update
 * Add post-update method to Domain
 * Add replay buffer to supervised updater
+* Add qall_path_sup updater
 
 
 ## 0.3.1

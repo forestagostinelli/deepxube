@@ -1,23 +1,19 @@
 from typing import List, Type, Any
 
-from numpy.typing import NDArray
-
 from deepxube.base.domain import Domain, State, Action, Goal, ActsEnumFixed
 from deepxube.base.pathfind_fns import UFNsHeurV, UFNsHeurQ, UFNsPolicy
 from deepxube.base.pathfinding import Node, EdgeQ, Instance
-from deepxube.base.updater import UpdatePolicy, UpdateHeurV, UpdateHeurQ, UpdateHeurQAll, UpdateSup, UpdateParser, OutOne, OutQAll
+from deepxube.base.updater import UpdateKeepGoal, UpdatePolicy, UpdateHeurV, UpdateHeurQOne, UpdateHeurQAll, UpdateSup, UpdateParser, OutQOne, OutQAll
 from deepxube.factories.updater_factory import updater_factory
-from deepxube.utils.timing_utils import Times
 from deepxube.pathfinding.supervised import PathFindNodeSup, PathFindEdgeSup, PathFindEdgeSupAll, PathFindEdgeSamp, InstanceEdgeSupAll
-from deepxube.utils.replay_buffer_utils import (InputV, InputQ, InputQAll, InputP, ReplayBufferVLab, ReplayBufferQLab, ReplayBufferQAllLab, ReplayBufferP,
-                                                ReplayVLab, ReplayQLab, ReplayQAllLab, ReplayP)
-
-import numpy as np
+from deepxube.utils.replay_buffer_utils import (InputNode, InputEdge, ReplayBufferVLab, ReplayBufferQLab, ReplayBufferQAllLab, ReplayBufferP, ReplayVLab,
+                                                ReplayQLab, ReplayQAllLab, ReplayP)
 
 
 @updater_factory.register_class("sup_v")
-class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, InputV, OutOne, ReplayBufferVLab, ReplayVLab],
-                     UpdateSup[Domain, PathFindNodeSup, Instance, UFNsHeurV, InputV, OutOne, ReplayBufferVLab, ReplayVLab]):
+class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, ReplayBufferVLab, ReplayVLab],
+                     UpdateKeepGoal[Domain, PathFindNodeSup, Instance, UFNsHeurV, InputNode, OutQOne, ReplayBufferVLab, ReplayVLab],
+                     UpdateSup[Domain, PathFindNodeSup, Instance, UFNsHeurV, InputNode, OutQOne, ReplayBufferVLab, ReplayVLab]):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
@@ -33,7 +29,7 @@ class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, I
     def _get_rb(self, max_size: int) -> ReplayBufferVLab:
         return ReplayBufferVLab(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputV:
+    def _get_inputs(self, instances: List[Instance]) -> InputNode:
         nodes_popped: List[Node] = []
         for instance in instances:
             nodes_popped.extend(instance.get_nodes_popped())
@@ -44,7 +40,7 @@ class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, I
 
         return states, goals, contexts
 
-    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutOne:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         nodes_popped: List[Node] = []
         for instance in instances:
             nodes_popped.extend(instance.get_nodes_popped())
@@ -54,17 +50,14 @@ class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, I
     def _get_rb_data(self, instances: List[Instance]) -> ReplayVLab:
         return self._get_outputs_no_rb(instances)
 
-    def _get_outputs_rb(self, input_data: InputV, replay_data: ReplayVLab) -> OutOne:
+    def _get_outputs_rb(self, input_data: InputNode, replay_data: ReplayVLab) -> OutQOne:
         return replay_data
-
-    def _inputs_outputs_to_np(self, inputs: InputV, outputs: OutOne) -> List[NDArray]:
-        inputs_np: List[NDArray] = self.get_heurv_nnet_par().process_inputs(inputs[0], inputs[1], inputs[2]).inputs_nnet
-        return inputs_np + [np.array(outputs)]
 
 
 @updater_factory.register_class("sup_q")
-class UpdateHeurQSup(UpdateHeurQ[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, InputQ, OutOne, ReplayBufferQLab, ReplayQLab],
-                     UpdateSup[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, InputQ, OutOne, ReplayBufferQLab, ReplayQLab]):
+class UpdateHeurQSup(UpdateHeurQOne[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, ReplayBufferQLab, ReplayQLab],
+                     UpdateKeepGoal[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, InputEdge, OutQOne, ReplayBufferQLab, ReplayQLab],
+                     UpdateSup[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, InputEdge, OutQOne, ReplayBufferQLab, ReplayQLab]):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
@@ -80,7 +73,7 @@ class UpdateHeurQSup(UpdateHeurQ[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, I
     def _get_rb(self, max_size: int) -> ReplayBufferQLab:
         return ReplayBufferQLab(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputQ:
+    def _get_inputs(self, instances: List[Instance]) -> InputEdge:
         edges_popped: List[EdgeQ] = []
         for instance in instances:
             edges_popped.extend(instance.get_edges_popped())
@@ -93,7 +86,7 @@ class UpdateHeurQSup(UpdateHeurQ[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, I
 
         return states, goals, actions, contexts
 
-    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutOne:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         edges_popped: List[EdgeQ] = []
         for instance in instances:
             edges_popped.extend(instance.get_edges_popped())
@@ -103,17 +96,15 @@ class UpdateHeurQSup(UpdateHeurQ[Domain, PathFindEdgeSup, Instance, UFNsHeurQ, I
     def _get_rb_data(self, instances: List[Instance]) -> ReplayQLab:
         return self._get_outputs_no_rb(instances)
 
-    def _get_outputs_rb(self, input_data: InputQ, replay_data: ReplayQLab) -> OutOne:
+    def _get_outputs_rb(self, input_data: InputEdge, replay_data: ReplayQLab) -> OutQOne:
         return replay_data
-
-    def _inputs_outputs_to_np(self, inputs: InputQ, outputs: OutOne) -> List[NDArray]:
-        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(inputs[0], inputs[1], [[action] for action in inputs[2]], inputs[3]).inputs_nnet
-        return inputs_np + [np.array(outputs)]
 
 
 @updater_factory.register_class("qall_sup")
-class UpdateHeurQAllSup(UpdateHeurQAll[PathFindEdgeSupAll, InstanceEdgeSupAll, UFNsHeurQ, ReplayBufferQAllLab, ReplayQAllLab],
-                        UpdateSup[ActsEnumFixed, PathFindEdgeSupAll, InstanceEdgeSupAll, UFNsHeurQ, InputQAll, OutQAll, ReplayBufferQAllLab, ReplayQAllLab]):
+class UpdateHeurQAllSup(UpdateHeurQAll[ActsEnumFixed, PathFindEdgeSupAll, InstanceEdgeSupAll, UFNsHeurQ, ReplayBufferQAllLab, ReplayQAllLab],
+                        UpdateKeepGoal[ActsEnumFixed, PathFindEdgeSupAll, InstanceEdgeSupAll, UFNsHeurQ, InputNode, OutQAll, ReplayBufferQAllLab,
+                        ReplayQAllLab],
+                        UpdateSup[ActsEnumFixed, PathFindEdgeSupAll, InstanceEdgeSupAll, UFNsHeurQ, InputNode, OutQAll, ReplayBufferQAllLab, ReplayQAllLab]):
     @staticmethod
     def domain_type() -> Type[ActsEnumFixed]:
         return ActsEnumFixed
@@ -129,7 +120,7 @@ class UpdateHeurQAllSup(UpdateHeurQAll[PathFindEdgeSupAll, InstanceEdgeSupAll, U
     def _get_rb(self, max_size: int) -> ReplayBufferQAllLab:
         return ReplayBufferQAllLab(max_size)
 
-    def _get_inputs(self, instances: List[InstanceEdgeSupAll]) -> InputQAll:
+    def _get_inputs(self, instances: List[InstanceEdgeSupAll]) -> InputNode:
         nodes_root: List[Node] = [instance.root_node for instance in instances]
 
         states: List[State] = [node.state for node in nodes_root]
@@ -144,37 +135,14 @@ class UpdateHeurQAllSup(UpdateHeurQAll[PathFindEdgeSupAll, InstanceEdgeSupAll, U
     def _get_rb_data(self, instances: List[InstanceEdgeSupAll]) -> ReplayQAllLab:
         return self._get_outputs_no_rb(instances)
 
-    def _get_outputs_rb(self, input_data: InputQAll, replay_data: ReplayQAllLab) -> OutQAll:
+    def _get_outputs_rb(self, input_data: InputNode, replay_data: ReplayQAllLab) -> OutQAll:
         return replay_data
-
-    def _inputs_outputs_to_np(self, inputs: InputQAll, outputs: OutQAll) -> List[NDArray]:
-        actions_fixed: List[Action] = self.domain.get_actions_fixed()
-
-        states: List[State] = inputs[0]
-        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(states, inputs[1], [actions_fixed for _ in states], inputs[2]).inputs_nnet
-
-        return inputs_np + [np.array(outputs)]
-
-    def _get_instance_data_norb(self, instances: List[InstanceEdgeSupAll], times: Times) -> List[NDArray]:
-        actions_fixed: List[Action] = self.domain.get_actions_fixed()
-
-        nodes_root: List[Node] = []
-        labels_all_l: List[List[float]] = []
-        for instance in instances:
-            nodes_root.append(instance.root_node)
-            labels_all_l.append(instance.path_costs_sup)
-
-        states: List[State] = [node.state for node in nodes_root]
-        goals: List[Goal] = [node.goal for node in nodes_root]
-        contexts: List[Any] = [node.context for node in nodes_root]
-
-        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(states, goals, [actions_fixed for _ in states], contexts).inputs_nnet
-        return inputs_np + [np.array(labels_all_l)]
 
 
 @updater_factory.register_class("sup_p")
-class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolicy, InputP, OutOne, ReplayBufferP, ReplayP],
-                      UpdateSup[Domain, PathFindEdgeSamp, Instance, UFNsPolicy, InputP, OutOne, ReplayBufferP, ReplayP]):
+class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolicy, ReplayBufferP, ReplayP],
+                      UpdateKeepGoal[Domain, PathFindEdgeSamp, Instance, UFNsPolicy, InputEdge, OutQOne, ReplayBufferP, ReplayP],
+                      UpdateSup[Domain, PathFindEdgeSamp, Instance, UFNsPolicy, InputEdge, OutQOne, ReplayBufferP, ReplayP]):
     @staticmethod
     def domain_type() -> Type[Domain]:
         return Domain
@@ -190,7 +158,7 @@ class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolic
     def _get_rb(self, max_size: int) -> ReplayBufferP:
         return ReplayBufferP(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputP:
+    def _get_inputs(self, instances: List[Instance]) -> InputEdge:
         edges_popped: List[EdgeQ] = []
         for instance in instances:
             edges_popped.extend(instance.get_edges_popped())
@@ -203,17 +171,14 @@ class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolic
 
         return states, goals, actions, contexts
 
-    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutOne:
+    def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         return []
 
     def _get_rb_data(self, instances: List[Instance]) -> ReplayP:
         return None
 
-    def _get_outputs_rb(self, input_data: InputQ, replay_data: ReplayP) -> OutOne:
+    def _get_outputs_rb(self, input_data: InputEdge, replay_data: ReplayP) -> OutQOne:
         return []  # TODO make policy OutNone
-
-    def _inputs_outputs_to_np(self, inputs: InputQ, outputs: OutOne) -> List[NDArray]:
-        return self.get_policy_nnet_par().to_np_train(inputs[0], inputs[1], inputs[2], inputs[3])
 
 
 @updater_factory.register_parser("sup_v")

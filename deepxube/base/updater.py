@@ -20,7 +20,7 @@ from deepxube.factories.pathfinding_factory import pathfinding_factory, get_path
 from deepxube.factories.pathfind_fns_factory import pathfind_fns_factory
 from deepxube.utils.pathfind_utils import PathFindPerf, print_pathfindperf
 
-from deepxube.utils.replay_buffer_utils import ReplayBuffer, InputV, InputQ, InputQAll, InputP
+from deepxube.utils.replay_buffer_utils import ReplayBuffer, InputNode, InputEdge
 from deepxube.utils.data_utils import SharedNDArray, np_to_shnd, get_nowait_noerr
 from deepxube.utils.misc_utils import split_evenly, split_evenly_w_max
 from deepxube.utils.timing_utils import Times
@@ -552,16 +552,79 @@ class Update(Generic[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
         return f"{type(self).__name__}, {self.up_args.__repr__()}"
 
 
+# ------------------------------------------
+# Define how are problem instances obtained (keep goal or HER). Commit to how instances are converted into input/output data both with and without
+# a replay buffer.
+# ------------------------------------------
+
+
+class UpdateKeepGoal(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
+    @abstractmethod
+    def _get_inputs(self, instances: List[InstT]) -> In_T:
+        pass
+
+    @abstractmethod
+    def _get_outputs_no_rb(self, instances: List[InstT]) -> Out_T:
+        pass
+
+    @abstractmethod
+    def _get_rb_data(self, instances: List[InstT]) -> RD_T:
+        pass
+
+    def _get_instance_data_norb(self, instances: List[InstT], times: Times) -> List[NDArray]:
+        # get input data
+        start_time = time.time()
+        inputs: In_T = self._get_inputs(instances)
+        times.record_time("in", time.time() - start_time)
+
+        # get labels
+        start_time = time.time()
+        outputs: Out_T = self._get_outputs_no_rb(instances)
+        times.record_time("out", time.time() - start_time)
+
+        # to np
+        start_time = time.time()
+        data_np: List[NDArray] = self._inputs_outputs_to_np(inputs, outputs)
+        times.record_time("to_np", time.time() - start_time)
+
+        return data_np
+
+    def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
+        # get input and rb data
+        start_time = time.time()
+        input_data: In_T = self._get_inputs(instances)
+        times.record_time("in", time.time() - start_time)
+
+        start_time = time.time()
+        replay_data: RD_T = self._get_rb_data(instances)
+        times.record_time("data", time.time() - start_time, path=["replay"])
+
+        return self._rb_add_sample_train_data(input_data, replay_data, len(instances), times)
+
+
 D_GS_T = TypeVar('D_GS_T', bound=GoalSampleableFromState)
 
 
 class UpdateHER(Update[D_GS_T, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
+    @abstractmethod
+    def _get_her_data(self, instances: List[InstT], goals_inst_her: List[Goal], times: Times) -> Tuple[In_T, RD_T, int]:
+        pass
+
     def _step_sync_main(self, pathfind: P, times: Times) -> List[NDArray]:
         raise NotImplementedError("Cannot train with sync_main if also doing hindsight experience replay (HER) since goal relabeling is done after search is "
                                   "complete.")
 
     def _get_instance_data_norb(self, instances: List[InstT], times: Times) -> List[NDArray]:
         raise NotImplementedError("Must use replay buffer if doing HER.")
+
+    def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
+        # get goals according to HER
+        instances, goals_inst_her = self._get_her_goals(instances, times)
+
+        # get HER data
+        input_data, replay_data, num_data = self._get_her_data(instances, goals_inst_her, times)
+
+        return self._rb_add_sample_train_data(input_data, replay_data, num_data, times)
 
     def _get_her_goals(self, instances: List[InstT], times: Times) -> Tuple[List[InstT], List[Goal]]:
         """ If instance is not finisheed and solved, get deepest states out all nodes that have children + root node for relabeled goal.
@@ -669,204 +732,22 @@ class UpdateHER(Update[D_GS_T, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
         return states_her, goals_her, actions_her, contexts_her, is_solved_l_her, tcs_her, states_next_her
 
 
-@dataclass
-class UpRLArgs:
-    ub_heur_solns: bool = False
-    lhbl: bool = False
-
-
-class UpdateRL(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
-    def __init__(self, *args: Any, ub_heur_solns: bool = False, lhbl: bool = False, **kwargs: Any):
-        self.up_rl_args: UpRLArgs = UpRLArgs(ub_heur_solns=ub_heur_solns, lhbl=lhbl)
-        super().__init__(*args, **kwargs)
-
-    def _make_instances(self, pathfind: P, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
-        # get states/goals
-        times_states: Times = Times()
-        states_gen, goals_gen = self.domain.sample_problem_instances(steps_gen, times=times_states)
-        times.add_times(times_states, ["get_states"])
-
-        return pathfind.make_instances(states_gen, goals_gen, inst_infos=inst_infos, compute_root_vals=False)
-
-    def __repr__(self) -> str:
-        return f"{super().__repr__()}, {self.up_rl_args.__repr__()}"
-
-
-class UpdateLabel(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
-    def _make_instances(self, pathfind: P, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
-        # get states/goals
-        times_states: Times = Times()
-        states_gen, goals_gen = self.domain.sample_problem_instances(steps_gen, times=times_states)
-        times.add_times(times_states, ["get_states"])
-
-        return pathfind.make_instances(states_gen, goals_gen, inst_infos=inst_infos, compute_root_vals=False)
+# ------------------------------------------
+# Define the functions that can be updated. Commit to the train DeepXubeNNetPar, how pathfind fns are modified, their inputs and outputs, and narrow UFNsT
+# ------------------------------------------
 
 
 class UpdateHeur(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
     pass
 
 
-PS = TypeVar('PS', bound=PathFindSup)
-
-
-class UpdateSup(Update[D, PS, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
-    def _step(self, pathfind: PS, times: Times) -> None:
-        pathfind.step()
-
-    def _make_instances(self, pathfind: PS, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
-        return pathfind.make_instances_sup(steps_gen, inst_infos)
-
-    def _step_sync_main(self, pathfind: PS, times: Times) -> List[NDArray]:
-        raise NotImplementedError("No sync_main option for sampled supervised update")
-
-    @abstractmethod
-    def _get_inputs(self, instances: List[InstT]) -> In_T:
-        pass
-
-    @abstractmethod
-    def _get_outputs_no_rb(self, instances: List[InstT]) -> Out_T:
-        pass
-
-    @abstractmethod
-    def _get_rb_data(self, instances: List[InstT]) -> RD_T:
-        pass
-
-    def _get_instance_data_norb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        # get input data
-        start_time = time.time()
-        inputs: In_T = self._get_inputs(instances)
-        times.record_time("in", time.time() - start_time)
-
-        # get labels
-        start_time = time.time()
-        outputs: Out_T = self._get_outputs_no_rb(instances)
-        times.record_time("out", time.time() - start_time)
-
-        # to np
-        start_time = time.time()
-        data_np: List[NDArray] = self._inputs_outputs_to_np(inputs, outputs)
-        times.record_time("to_np", time.time() - start_time)
-
-        return data_np
-
-    def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        # get input and rb data
-        start_time = time.time()
-        input_data: In_T = self._get_inputs(instances)
-        times.record_time("in", time.time() - start_time)
-
-        start_time = time.time()
-        replay_data: RD_T = self._get_rb_data(instances)
-        times.record_time("data", time.time() - start_time, path=["replay"])
-
-        return self._rb_add_sample_train_data(input_data, replay_data, len(instances), times)
-
-
-SchOver_T = TypeVar("SchOver_T")
-
-
-class UpdatePathFind(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], Generic[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T]):
-    @abstractmethod
-    def _pathfind_step(self, pathfind: P) -> List[SchOver_T]:
-        pass
-
-    @abstractmethod
-    def _get_inputs(self, popped: List[SchOver_T]) -> In_T:
-        pass
-
-    @abstractmethod
-    def _get_outputs_no_rb(self, popped: List[SchOver_T], instances: List[InstT]) -> Out_T:
-        pass
-
-    @abstractmethod
-    def _get_rb_data(self, popped: List[SchOver_T]) -> RD_T:
-        pass
-
-    @abstractmethod
-    def _get_instance_schover(self, instances: List[InstT]) -> List[SchOver_T]:
-        pass
-
-    def _step(self, pathfind: P, times: Times) -> None:
-        self._pathfind_step(pathfind)
-
-
-class UpdatePathFindKeepGoal(UpdatePathFind[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T], ABC):
-    def _step_sync_main(self, pathfind: P, times: Times) -> List[NDArray]:
-        # take a step
-        popped: List[SchOver_T] = self._pathfind_step(pathfind)
-
-        # get input and rb data
-        start_time = time.time()
-        input_data = self._get_inputs(popped)
-        times.record_time("in", time.time() - start_time)
-
-        start_time = time.time()
-        replay_data = self._get_rb_data(popped)
-        times.record_time("data", time.time() - start_time, path=["replay"])
-
-        return self._rb_add_sample_train_data(input_data, replay_data, len(popped), times)
-
-    def _get_instance_data_norb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        # get popped data
-        popped: List[SchOver_T] = self._get_instance_schover(instances)
-
-        # get input data
-        start_time = time.time()
-        inputs: In_T = self._get_inputs(popped)
-        times.record_time("in", time.time() - start_time)
-
-        # get labels
-        start_time = time.time()
-        outputs: Out_T = self._get_outputs_no_rb(popped, instances)
-        times.record_time("out", time.time() - start_time)
-
-        # to np
-        start_time = time.time()
-        data_np: List[NDArray] = self._inputs_outputs_to_np(inputs, outputs)
-        times.record_time("to_np", time.time() - start_time)
-
-        return data_np
-
-    def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        # get popped data
-        popped: List[SchOver_T] = self._get_instance_schover(instances)
-
-        # get input and rb data
-        start_time = time.time()
-        input_data: In_T = self._get_inputs(popped)
-        times.record_time("in", time.time() - start_time)
-
-        start_time = time.time()
-        replay_data: RD_T = self._get_rb_data(popped)
-        times.record_time("data", time.time() - start_time, path=["replay"])
-
-        return self._rb_add_sample_train_data(input_data, replay_data, len(popped), times)
-
-
-class UpdatePathFindHER(UpdatePathFind[D_GS_T, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T],
-                        UpdateHER[D_GS_T, P, InstT, UFNsT, In_T, Out_T, R, RD_T],
-                        Generic[D_GS_T, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T]):
-    @abstractmethod
-    def _get_her_data(self, instances: List[InstT], goals_inst_her: List[Goal], times: Times) -> Tuple[In_T, RD_T, int]:
-        pass
-
-    def _get_outputs_no_rb(self, popped: List[SchOver_T], instances: List[InstT]) -> Out_T:
-        raise NotImplementedError
-
-    def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
-        # get goals according to HER
-        instances, goals_inst_her = self._get_her_goals(instances, times)
-
-        # get HER data
-        input_data, replay_data, num_data = self._get_her_data(instances, goals_inst_her, times)
-
-        return self._rb_add_sample_train_data(input_data, replay_data, num_data, times)
-
+OutQOne = List[float]
+OutQAll = List[List[float]]
 
 UFNsHV_T = TypeVar("UFNsHV_T", bound=UFNsHeurV)
 
 
-class UpdateHeurV(UpdateHeur[D, P, InstT, UFNsHV_T, In_T, Out_T, R, RD_T], ABC):
+class UpdateHeurV(UpdateHeur[D, P, InstT, UFNsHV_T, InputNode, OutQOne, R, RD_T], ABC):
     def get_heurv_nnet_par(self) -> HeurVNNetPar:
         return self.up_fns.heurv
 
@@ -900,6 +781,10 @@ class UpdateHeurV(UpdateHeur[D, P, InstT, UFNsHV_T, In_T, Out_T, R, RD_T], ABC):
             return heurv_nnet_par.get_default_fn()
         else:
             return heurv_nnet_par.get_nnet_par_fn()
+
+    def _inputs_outputs_to_np(self, inputs: InputNode, outputs: List[float]) -> List[NDArray]:
+        inputs_np: List[NDArray] = self.get_heurv_nnet_par().process_inputs(inputs[0], inputs[1], inputs[2]).inputs_nnet
+        return inputs_np + [np.array(outputs)]
 
 
 UFNsHQ_T = TypeVar("UFNsHQ_T", bound=UFNsHeurQ)
@@ -943,11 +828,16 @@ class UpdateHeurQ(UpdateHeur[D, P, InstT, UFNsHQ_T, In_T, Out_T, R, RD_T], ABC):
             return heurq_nnet_par.get_nnet_par_fn()
 
 
-OutOne = List[float]
-OutQAll = List[List[float]]
+class UpdateHeurQOne(UpdateHeurQ[D, P, InstT, UFNsHQ_T, InputEdge, OutQOne, R, RD_T], ABC):
+    def _inputs_outputs_to_np(self, inputs: InputEdge, outputs: List[float]) -> List[NDArray]:
+        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(inputs[0], inputs[1], [[action] for action in inputs[2]], inputs[3]).inputs_nnet
+        return inputs_np + [np.array(outputs)]
 
 
-class UpdateHeurQAll(UpdateHeurQ[ActsEnumFixed, P, InstT, UFNsHQ_T, InputQAll, OutQAll, R, RD_T], ABC):
+D_AEF_T = TypeVar('D_AEF_T', bound=ActsEnumFixed)
+
+
+class UpdateHeurQAll(UpdateHeurQ[D_AEF_T, P, InstT, UFNsHQ_T, InputNode, OutQAll, R, RD_T], ABC):
     def get_train_shapes_dtypes(self) -> List[Tuple[Tuple[int, ...], np.dtype]]:
         states, goals = self.domain.sample_problem_instances([0])
         actions_fixed: List[Action] = self.domain.get_actions_fixed()
@@ -961,11 +851,19 @@ class UpdateHeurQAll(UpdateHeurQ[ActsEnumFixed, P, InstT, UFNsHQ_T, InputQAll, O
 
         return shapes_dtypes
 
+    def _inputs_outputs_to_np(self, inputs: InputNode, outputs: OutQAll) -> List[NDArray]:
+        actions_fixed: List[Action] = self.domain.get_actions_fixed()
+
+        states: List[State] = inputs[0]
+        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(states, inputs[1], [actions_fixed for _ in states], inputs[2]).inputs_nnet
+
+        return inputs_np + [np.array(outputs)]
+
 
 UFNsP_T = TypeVar("UFNsP_T", bound=UFNsPolicy)
 
 
-class UpdatePolicy(Update[D, P, InstT, UFNsP_T, In_T, Out_T, R, RD_T], ABC):
+class UpdatePolicy(Update[D, P, InstT, UFNsP_T, InputEdge, OutQOne, R, RD_T], ABC):
     def get_policy_nnet_par(self) -> PolicyNNetPar:
         return self.up_fns.policy
 
@@ -1000,25 +898,125 @@ class UpdatePolicy(Update[D, P, InstT, UFNsP_T, In_T, Out_T, R, RD_T], ABC):
         else:
             return policy_nnet_par.get_nnet_par_fn()
 
+    def _inputs_outputs_to_np(self, inputs: InputEdge, outputs: List[float]) -> List[NDArray]:
+        return self.get_policy_nnet_par().to_np_train(inputs[0], inputs[1], inputs[2], inputs[3])
 
-class UpdateHeurVPathFind(UpdatePathFind[D, P, InstT, UFNsHV_T, InputV, OutOne, R, RD_T, Node],
-                          UpdateHeurV[D, P, InstT, UFNsHV_T, InputV, OutOne, R, RD_T], ABC):
+
+# ------------------------------------------
+# Define how functions can be updated. Add arguments as necessary and commit to how problem instances are made.
+# ------------------------------------------
+
+
+@dataclass
+class UpRLArgs:
+    ub_heur_solns: bool = False
+    lhbl: bool = False
+
+
+class UpdateRL(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
+    def __init__(self, *args: Any, ub_heur_solns: bool = False, lhbl: bool = False, **kwargs: Any):
+        self.up_rl_args: UpRLArgs = UpRLArgs(ub_heur_solns=ub_heur_solns, lhbl=lhbl)
+        super().__init__(*args, **kwargs)
+
+    def _make_instances(self, pathfind: P, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
+        # get states/goals
+        times_states: Times = Times()
+        states_gen, goals_gen = self.domain.sample_problem_instances(steps_gen, times=times_states)
+        times.add_times(times_states, ["get_states"])
+
+        return pathfind.make_instances(states_gen, goals_gen, inst_infos=inst_infos, compute_root_vals=False)
+
+    def __repr__(self) -> str:
+        return f"{super().__repr__()}, {self.up_rl_args.__repr__()}"
+
+
+class UpdateLabel(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
+    def _make_instances(self, pathfind: P, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
+        # get states/goals
+        times_states: Times = Times()
+        states_gen, goals_gen = self.domain.sample_problem_instances(steps_gen, times=times_states)
+        times.add_times(times_states, ["get_states"])
+
+        return pathfind.make_instances(states_gen, goals_gen, inst_infos=inst_infos, compute_root_vals=False)
+
+
+PS = TypeVar('PS', bound=PathFindSup)
+
+
+class UpdateSup(Update[D, PS, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
+    def _step(self, pathfind: PS, times: Times) -> None:
+        pathfind.step()
+
+    def _make_instances(self, pathfind: PS, steps_gen: List[int], inst_infos: List[Any], times: Times) -> List[InstT]:
+        return pathfind.make_instances_sup(steps_gen, inst_infos)
+
+    def _step_sync_main(self, pathfind: PS, times: Times) -> List[NDArray]:
+        raise NotImplementedError("No sync_main option for sampled supervised update")
+
+
+SchOver_T = TypeVar("SchOver_T")
+
+
+class UpdatePathFind(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], Generic[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T]):
+    @abstractmethod
+    def _pathfind_step(self, pathfind: P) -> List[SchOver_T]:
+        pass
+
+    @abstractmethod
+    def _get_inputs_popped(self, popped: List[SchOver_T]) -> In_T:
+        pass
+
+    @abstractmethod
+    def _get_rb_data_popped(self, popped: List[SchOver_T]) -> RD_T:
+        pass
+
+    @abstractmethod
+    def _get_instance_schover(self, instances: List[InstT]) -> List[SchOver_T]:
+        pass
+
+    def _step(self, pathfind: P, times: Times) -> None:
+        self._pathfind_step(pathfind)
+
+
+class UpdatePathFindKeepGoal(UpdatePathFind[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T], UpdateKeepGoal[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T],
+                             Generic[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T, SchOver_T], ABC):
+    def _step_sync_main(self, pathfind: P, times: Times) -> List[NDArray]:
+        # take a step
+        popped: List[SchOver_T] = self._pathfind_step(pathfind)
+
+        # get input and rb data
+        start_time = time.time()
+        input_data = self._get_inputs_popped(popped)
+        times.record_time("in", time.time() - start_time)
+
+        start_time = time.time()
+        replay_data = self._get_rb_data_popped(popped)
+        times.record_time("data", time.time() - start_time, path=["replay"])
+
+        return self._rb_add_sample_train_data(input_data, replay_data, len(popped), times)
+
+    def _get_inputs(self, instances: List[InstT]) -> In_T:
+        popped: List[SchOver_T] = self._get_instance_schover(instances)
+        return self._get_inputs_popped(popped)
+
+    def _get_rb_data(self, instances: List[InstT]) -> RD_T:
+        popped: List[SchOver_T] = self._get_instance_schover(instances)
+        return self._get_rb_data_popped(popped)
+
+
+class UpdateNodePathFind(UpdatePathFind[D, P, InstT, UFNsT, InputNode, Out_T, R, RD_T, Node], ABC):
     def _pathfind_step(self, pathfind: P) -> List[Node]:
         nodes_popped: List[Node] = pathfind.step()[0]
         assert len(nodes_popped) == len(pathfind.instances), f"Values were {len(nodes_popped)} and {len(pathfind.instances)}"
 
         return nodes_popped
 
-    def _get_inputs(self, popped: List[Node]) -> InputV:
+    def _get_inputs_popped(self, popped: List[Node]) -> InputNode:
         states: List[State] = [node.state for node in popped]
         goals: List[Goal] = [node.goal for node in popped]
         contexts: List[Any] = [node.context for node in popped]
 
         return states, goals, contexts
-
-    def _inputs_outputs_to_np(self, inputs: InputV, outputs: List[float]) -> List[NDArray]:
-        inputs_np: List[NDArray] = self.get_heurv_nnet_par().process_inputs(inputs[0], inputs[1], inputs[2]).inputs_nnet
-        return inputs_np + [np.array(outputs)]
 
     def _get_instance_schover(self, instances: List[InstT]) -> List[Node]:
         popped: List[Node] = []
@@ -1028,14 +1026,14 @@ class UpdateHeurVPathFind(UpdatePathFind[D, P, InstT, UFNsHV_T, InputV, OutOne, 
         return popped
 
 
-class UpdateEdgePathFind(UpdatePathFind[D, P, InstT, UFNsT, InputQ, OutOne, R, RD_T, EdgeQ], ABC):
+class UpdateEdgePathFind(UpdatePathFind[D, P, InstT, UFNsT, InputEdge, Out_T, R, RD_T, EdgeQ], ABC):
     def _pathfind_step(self, pathfind: P) -> List[EdgeQ]:
         edges_popped: List[EdgeQ] = pathfind.step()[1]
         assert len(edges_popped) == len(pathfind.instances), f"Values were {len(edges_popped)} and {len(pathfind.instances)}"
 
         return edges_popped
 
-    def _get_inputs(self, popped: List[EdgeQ]) -> InputQ:
+    def _get_inputs_popped(self, popped: List[EdgeQ]) -> InputEdge:
         nodes: List[Node] = [edge.node for edge in popped]
         states: List[State] = [node.state for node in nodes]
         goals: List[Goal] = [node.goal for node in nodes]
@@ -1051,16 +1049,20 @@ class UpdateEdgePathFind(UpdatePathFind[D, P, InstT, UFNsT, InputQ, OutOne, R, R
         return edges_popped
 
 
-class UpdateHeurQPathFind(UpdateEdgePathFind[D, P, InstT, UFNsHQ_T, R, RD_T], UpdateHeurQ[D, P, InstT, UFNsHQ_T, InputQ, OutOne, R, RD_T], ABC):
-    def _inputs_outputs_to_np(self, inputs: InputQ, outputs: List[float]) -> List[NDArray]:
-        inputs_np: List[NDArray] = self.get_heurq_nnet_par().process_inputs(inputs[0], inputs[1], [[action] for action in inputs[2]],
-                                                                            inputs[3]).inputs_nnet
-        return inputs_np + [np.array(outputs)]
+class UpdateHeurVPathFind(UpdateNodePathFind[D, P, InstT, UFNsHV_T, OutQOne, R, RD_T], UpdateHeurV[D, P, InstT, UFNsHV_T, R, RD_T], ABC):
+    pass
 
 
-class UpdatePolicyPathFind(UpdateEdgePathFind[D, P, InstT, UFNsP_T, R, RD_T], UpdatePolicy[D, P, InstT, UFNsP_T, InputP, OutOne, R, RD_T], ABC):
-    def _inputs_outputs_to_np(self, inputs: InputP, outputs: List[float]) -> List[NDArray]:
-        return self.get_policy_nnet_par().to_np_train(inputs[0], inputs[1], inputs[2], inputs[3])
+class UpdateHeurQOnePathFind(UpdateEdgePathFind[D, P, InstT, UFNsHQ_T, OutQOne, R, RD_T], UpdateHeurQOne[D, P, InstT, UFNsHQ_T, R, RD_T], ABC):
+    pass
+
+
+class UpdateHeurQAllPathFind(UpdateNodePathFind[D_AEF_T, P, InstT, UFNsHQ_T, OutQAll, R, RD_T], UpdateHeurQAll[D_AEF_T, P, InstT, UFNsHQ_T, R, RD_T], ABC):
+    pass
+
+
+class UpdatePolicyPathFind(UpdateEdgePathFind[D, P, InstT, UFNsP_T, OutQOne, R, RD_T], UpdatePolicy[D, P, InstT, UFNsP_T, R, RD_T], ABC):
+    pass
 
 
 class UpdateParser(DelimParser):

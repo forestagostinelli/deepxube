@@ -13,10 +13,8 @@ ReplayVLabElem = Tuple[State, Goal, Any, float]
 ReplayQLabElem = Tuple[State, Goal, Action, Any, float]
 ReplayQAllLabElem = Tuple[State, Goal, Any, List[float]]
 
-InputV = Tuple[List[State], List[Goal], List[Any]]
-InputQ = Tuple[List[State], List[Goal], List[Action], List[Any]]
-InputQAll = Tuple[List[State], List[Goal], List[Any]]
-InputP = Tuple[List[State], List[Goal], List[Action], List[Any]]
+InputNode = Tuple[List[State], List[Goal], List[Any]]
+InputEdge = Tuple[List[State], List[Goal], List[Action], List[Any]]
 
 ReplayV = List[bool]
 ReplayQ = Tuple[List[bool], List[float], List[State]]
@@ -59,12 +57,12 @@ class ReplayBuffer(Generic[Elem, ID_T, RD_T], ABC):
         pass
 
 
-class ReplayBufferV(ReplayBuffer[ReplayVElem, InputV, ReplayV]):
-    def add(self, input_data: InputV, replay_data: ReplayV) -> None:
+class ReplayBufferV(ReplayBuffer[ReplayVElem, InputNode, ReplayV]):
+    def add(self, input_data: InputNode, replay_data: ReplayV) -> None:
         data: List[ReplayVElem] = list(zip(*input_data, replay_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayVElem]) -> Tuple[InputV, ReplayV]:
+    def _elems_to_ret(self, elems: List[ReplayVElem]) -> Tuple[InputNode, ReplayV]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         contexts: List[Any] = [replay_q_elem[2] for replay_q_elem in elems]
@@ -73,12 +71,12 @@ class ReplayBufferV(ReplayBuffer[ReplayVElem, InputV, ReplayV]):
         return (states, goals, contexts), is_solved_l
 
 
-class ReplayBufferQ(ReplayBuffer[ReplayQElem, InputQ, ReplayQ]):
-    def add(self, input_data: InputQ, replay_data: ReplayQ) -> None:
+class ReplayBufferQ(ReplayBuffer[ReplayQElem, InputEdge, ReplayQ]):
+    def add(self, input_data: InputEdge, replay_data: ReplayQ) -> None:
         data: List[ReplayQElem] = list(zip(*input_data, *replay_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayQElem]) -> Tuple[InputQ, ReplayQ]:
+    def _elems_to_ret(self, elems: List[ReplayQElem]) -> Tuple[InputEdge, ReplayQ]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         actions: List[Action] = [replay_q_elem[2] for replay_q_elem in elems]
@@ -90,12 +88,12 @@ class ReplayBufferQ(ReplayBuffer[ReplayQElem, InputQ, ReplayQ]):
         return (states, goals, actions, contexts), (is_solved_l, tcs, states_next)
 
 
-class ReplayBufferP(ReplayBuffer[ReplayPElem, InputP, ReplayP]):
-    def add(self, input_data: InputP, replay_data: ReplayP) -> None:
+class ReplayBufferP(ReplayBuffer[ReplayPElem, InputEdge, ReplayP]):
+    def add(self, input_data: InputEdge, replay_data: ReplayP) -> None:
         data: List[ReplayPElem] = list(zip(*input_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayPElem]) -> Tuple[InputP, ReplayP]:
+    def _elems_to_ret(self, elems: List[ReplayPElem]) -> Tuple[InputEdge, ReplayP]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         actions: List[Action] = [replay_q_elem[2] for replay_q_elem in elems]
@@ -104,12 +102,12 @@ class ReplayBufferP(ReplayBuffer[ReplayPElem, InputP, ReplayP]):
         return (states, goals, actions, contexts), None
 
 
-class ReplayBufferVLab(ReplayBuffer[ReplayVLabElem, InputV, ReplayVLab]):
-    def add(self, input_data: InputV, replay_data: ReplayVLab) -> None:
+class ReplayBufferVLab(ReplayBuffer[ReplayVLabElem, InputNode, ReplayVLab]):
+    def add(self, input_data: InputNode, replay_data: ReplayVLab) -> None:
         data: List[ReplayVLabElem] = list(zip(*input_data, replay_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayVLabElem]) -> Tuple[InputV, ReplayVLab]:
+    def _elems_to_ret(self, elems: List[ReplayVLabElem]) -> Tuple[InputNode, ReplayVLab]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         contexts: List[Any] = [replay_q_elem[2] for replay_q_elem in elems]
@@ -118,12 +116,12 @@ class ReplayBufferVLab(ReplayBuffer[ReplayVLabElem, InputV, ReplayVLab]):
         return (states, goals, contexts), labels
 
 
-class ReplayBufferQLab(ReplayBuffer[ReplayQLabElem, InputQ, ReplayQLab]):
-    def add(self, input_data: InputQ, replay_data: ReplayQLab) -> None:
+class ReplayBufferQLab(ReplayBuffer[ReplayQLabElem, InputEdge, ReplayQLab]):
+    def add(self, input_data: InputEdge, replay_data: ReplayQLab) -> None:
         data: List[ReplayQLabElem] = list(zip(*input_data, replay_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayQLabElem]) -> Tuple[InputQ, ReplayQLab]:
+    def _elems_to_ret(self, elems: List[ReplayQLabElem]) -> Tuple[InputEdge, ReplayQLab]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         actions: List[Action] = [replay_q_elem[2] for replay_q_elem in elems]
@@ -133,12 +131,12 @@ class ReplayBufferQLab(ReplayBuffer[ReplayQLabElem, InputQ, ReplayQLab]):
         return (states, goals, actions, contexts), labels
 
 
-class ReplayBufferQAllLab(ReplayBuffer[ReplayQAllLabElem, InputQAll, ReplayQAllLab]):
-    def add(self, input_data: InputQAll, replay_data: ReplayQAllLab) -> None:
+class ReplayBufferQAllLab(ReplayBuffer[ReplayQAllLabElem, InputNode, ReplayQAllLab]):
+    def add(self, input_data: InputNode, replay_data: ReplayQAllLab) -> None:
         data: List[ReplayQAllLabElem] = list(zip(*input_data, replay_data, strict=True))
         self.deque.extend(data)
 
-    def _elems_to_ret(self, elems: List[ReplayQAllLabElem]) -> Tuple[InputQAll, ReplayQAllLab]:
+    def _elems_to_ret(self, elems: List[ReplayQAllLabElem]) -> Tuple[InputNode, ReplayQAllLab]:
         states: List[State] = [replay_q_elem[0] for replay_q_elem in elems]
         goals: List[Goal] = [replay_q_elem[1] for replay_q_elem in elems]
         contexts: List[Any] = [replay_q_elem[2] for replay_q_elem in elems]
