@@ -68,16 +68,10 @@ class UpdateHeurQAllPathSup(UpdateHeurQAllPathFind[EdgesLabelableAll, PathFindSe
         return ReplayBufferQAllLab(max_size)
 
     def _get_rb_data_popped(self, popped: List[Node]) -> ReplayQAllLab:
-        states: List[State] = [node.state for node in popped]
-        goals: List[Goal] = [node.goal for node in popped]
-        contexts: List[Any] = [node.context for node in popped]
-
-        labels: List[List[float]] = self.domain.label_edges_all(states, goals, contexts)
-
-        return labels
+        return None
 
     def _get_outputs_rb(self, input_data: InputNode, replay_data: ReplayQAllLab) -> List[List[float]]:
-        return replay_data
+        return self.domain.label_edges_all(input_data[0], input_data[1], input_data[2])
 
 
 class UpdateHeurVPathSupKeepGoalABC(UpdateHeurVPathSup[UFNsHV_T],
@@ -113,7 +107,11 @@ class UpdateHeurQAllPathSupKeepGoalABC(UpdateHeurQAllPathSup[UFNsHQ_T],
 
     def _get_outputs_no_rb(self, instances: List[Instance]) -> List[List[float]]:
         popped: List[Node] = self._get_instance_schover(instances)
-        return self._get_rb_data_popped(popped)
+        states: List[State] = [node.state for node in popped]
+        goals: List[Goal] = [node.goal for node in popped]
+        contexts: List[Any] = [node.context for node in popped]
+
+        return self.domain.label_edges_all(states, goals, contexts)
 
 
 @updater_factory.register_class("path_sup_v")

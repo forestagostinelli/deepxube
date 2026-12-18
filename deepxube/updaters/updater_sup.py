@@ -133,10 +133,10 @@ class UpdateHeurQAllSup(UpdateHeurQAll[ActsEnumFixed, PathFindEdgeSupAll, Instan
         return [instance.path_costs_sup for instance in instances]
 
     def _get_rb_data(self, instances: List[InstanceEdgeSupAll]) -> ReplayQAllLab:
-        return self._get_outputs_no_rb(instances)
+        return None
 
     def _get_outputs_rb(self, input_data: InputNode, replay_data: ReplayQAllLab) -> OutQAll:
-        return replay_data
+        raise NotImplementedError("Replay buffer not yet implemented for updater QAll supervised (qall_sup)")
 
 
 @updater_factory.register_class("sup_p")

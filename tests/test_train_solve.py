@@ -16,7 +16,8 @@ from pathlib import Path
 cases = (
     [pytest.param(a, b, c, d, id="rl") for a, b, c, d in
      product(["heurv", "heurq_fixout", "heurq_in"], ["graph", "beam.1T"],
-             ["path_rl.100up_100sm_20sitrs_1p_lhbl", "path_rl.100up_100sm_20sitrs_1p_sync_1rb", "path_her_rl.100up_100sm_20sitrs_1p_1rb"],
+             ["path_rl.100up_100sm_20sitrs_1p_lhbl", "path_rl.100up_100sm_20sitrs_1p_lhbl_5rb", "path_rl.100up_100sm_20sitrs_1p_sync_1rb",
+              "path_her_rl.100up_100sm_20sitrs_1p_1rb"],
              ["tr_h.50bs_2000maxit", "tr_h.50bs_2000maxit_bal"])]
 
     + [pytest.param(a, b, c, d, id="sup_v") for a, b, c, d in product(["heurv"], ["sup_v"],  ["sup.100up_100sm_1sitrs_1p", "sup.100up_100sm_1sitrs_1p_1rb"],
