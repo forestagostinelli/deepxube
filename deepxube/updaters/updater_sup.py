@@ -1,4 +1,4 @@
-from typing import List, Type, Any
+from typing import List, Type, Any, Tuple
 
 from deepxube.base.domain import Domain, State, Action, Goal, ActsEnumFixed
 from deepxube.base.pathfind_fns import UFNsHeurV, UFNsHeurQ, UFNsPolicy
@@ -29,7 +29,7 @@ class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, R
     def _get_rb(self, max_size: int) -> ReplayBufferVLab:
         return ReplayBufferVLab(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputNode:
+    def _get_inputs(self, instances: List[Instance]) -> Tuple[InputNode, int]:
         nodes_popped: List[Node] = []
         for instance in instances:
             nodes_popped.extend(instance.get_nodes_popped())
@@ -38,7 +38,7 @@ class UpdateHeurVSup(UpdateHeurV[Domain, PathFindNodeSup, Instance, UFNsHeurV, R
         goals: List[Goal] = [node.goal for node in nodes_popped]
         contexts: List[Any] = [node.context for node in nodes_popped]
 
-        return states, goals, contexts
+        return (states, goals, contexts), len(states)
 
     def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         nodes_popped: List[Node] = []
@@ -73,7 +73,7 @@ class UpdateHeurQSup(UpdateHeurQOne[Domain, PathFindEdgeSup, Instance, UFNsHeurQ
     def _get_rb(self, max_size: int) -> ReplayBufferQLab:
         return ReplayBufferQLab(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputEdge:
+    def _get_inputs(self, instances: List[Instance]) -> Tuple[InputEdge, int]:
         edges_popped: List[EdgeQ] = []
         for instance in instances:
             edges_popped.extend(instance.get_edges_popped())
@@ -84,7 +84,7 @@ class UpdateHeurQSup(UpdateHeurQOne[Domain, PathFindEdgeSup, Instance, UFNsHeurQ
         actions: List[Action] = [edge.action for edge in edges_popped]
         contexts: List[Any] = [node.context for node in nodes]
 
-        return states, goals, actions, contexts
+        return (states, goals, actions, contexts), len(states)
 
     def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         edges_popped: List[EdgeQ] = []
@@ -120,14 +120,14 @@ class UpdateHeurQAllSup(UpdateHeurQAll[ActsEnumFixed, PathFindEdgeSupAll, Instan
     def _get_rb(self, max_size: int) -> ReplayBufferQAllLab:
         return ReplayBufferQAllLab(max_size)
 
-    def _get_inputs(self, instances: List[InstanceEdgeSupAll]) -> InputNode:
+    def _get_inputs(self, instances: List[InstanceEdgeSupAll]) -> Tuple[InputNode, int]:
         nodes_root: List[Node] = [instance.root_node for instance in instances]
 
         states: List[State] = [node.state for node in nodes_root]
         goals: List[Goal] = [node.goal for node in nodes_root]
         contexts: List[Any] = [node.context for node in nodes_root]
 
-        return states, goals, contexts
+        return (states, goals, contexts), len(states)
 
     def _get_outputs_no_rb(self, instances: List[InstanceEdgeSupAll]) -> OutQAll:
         return [instance.path_costs_sup for instance in instances]
@@ -158,7 +158,7 @@ class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolic
     def _get_rb(self, max_size: int) -> ReplayBufferP:
         return ReplayBufferP(max_size)
 
-    def _get_inputs(self, instances: List[Instance]) -> InputEdge:
+    def _get_inputs(self, instances: List[Instance]) -> Tuple[InputEdge, int]:
         edges_popped: List[EdgeQ] = []
         for instance in instances:
             edges_popped.extend(instance.get_edges_popped())
@@ -169,7 +169,7 @@ class UpdatePolicySup(UpdatePolicy[Domain, PathFindEdgeSamp, Instance, UFNsPolic
         actions: List[Action] = [edge.action for edge in edges_popped]
         contexts: List[Any] = [node.context for node in nodes]
 
-        return states, goals, actions, contexts
+        return (states, goals, actions, contexts), len(states)
 
     def _get_outputs_no_rb(self, instances: List[Instance]) -> OutQOne:
         return []

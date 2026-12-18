@@ -560,7 +560,7 @@ class Update(Generic[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
 
 class UpdateKeepGoal(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
     @abstractmethod
-    def _get_inputs(self, instances: List[InstT]) -> In_T:
+    def _get_inputs(self, instances: List[InstT]) -> Tuple[In_T, int]:
         pass
 
     @abstractmethod
@@ -574,7 +574,7 @@ class UpdateKeepGoal(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
     def _get_instance_data_norb(self, instances: List[InstT], times: Times) -> List[NDArray]:
         # get input data
         start_time = time.time()
-        inputs: In_T = self._get_inputs(instances)
+        inputs: In_T = self._get_inputs(instances)[0]
         times.record_time("in", time.time() - start_time)
 
         # get labels
@@ -592,14 +592,14 @@ class UpdateKeepGoal(Update[D, P, InstT, UFNsT, In_T, Out_T, R, RD_T], ABC):
     def _get_instance_data_rb(self, instances: List[InstT], times: Times) -> List[NDArray]:
         # get input and rb data
         start_time = time.time()
-        input_data: In_T = self._get_inputs(instances)
+        input_data, num_inputs = self._get_inputs(instances)
         times.record_time("in", time.time() - start_time)
 
         start_time = time.time()
         replay_data: RD_T = self._get_rb_data(instances)
         times.record_time("data", time.time() - start_time, path=["replay"])
 
-        return self._rb_add_sample_train_data(input_data, replay_data, len(instances), times)
+        return self._rb_add_sample_train_data(input_data, replay_data, num_inputs, times)
 
 
 D_GS_T = TypeVar('D_GS_T', bound=GoalSampleableFromState)
@@ -995,9 +995,9 @@ class UpdatePathFindKeepGoal(UpdatePathFind[D, P, InstT, UFNsT, In_T, Out_T, R, 
 
         return self._rb_add_sample_train_data(input_data, replay_data, len(popped), times)
 
-    def _get_inputs(self, instances: List[InstT]) -> In_T:
+    def _get_inputs(self, instances: List[InstT]) -> Tuple[In_T, int]:
         popped: List[SchOver_T] = self._get_instance_schover(instances)
-        return self._get_inputs_popped(popped)
+        return self._get_inputs_popped(popped), len(popped)
 
     def _get_rb_data(self, instances: List[InstT]) -> RD_T:
         popped: List[SchOver_T] = self._get_instance_schover(instances)
